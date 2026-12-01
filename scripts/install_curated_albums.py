@@ -15,6 +15,13 @@ MAX_ARCHIVE = 250 * 1024 * 1024
 MAX_EXPANDED = 400 * 1024 * 1024
 
 
+def revision_url(url, album):
+    parts = urlsplit(url)
+    version = 'v=' + album['archive_sha256'][:16]
+    query = f'{parts.query}&{version}' if parts.query else version
+    return parts._replace(query=query).geturl()
+
+
 def install_album(root, album, archive):
     slug = album['slug']
     if not re.fullmatch(r'[a-z0-9-]+', slug):
@@ -61,12 +68,21 @@ def install_album(root, album, archive):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with zipped.open(entry) as source, target.open('wb') as output:
                     shutil.copyfileobj(source, output)
-        for name in ('index.md', 'quality.json'):
-            shutil.copyfile(metadata / name, stage / name)
+        for photo in photos:
+            for variant in photo['variants'].values():
+                variant['src'] = revision_url(variant['src'], album)
+                if 'download' in variant:
+                    download = variant['download']
+                    download['src'] = revision_url(download['src'], album)
+        (stage / 'quality.json').write_text(json.dumps(photos, ensure_ascii=False, indent=2) + '\n')
+        markdown = (metadata / 'index.md').read_text()
+        markdown = re.sub(r'(?<=\]\()([^()\s]+\.webp)(?=\))',
+                          lambda m: revision_url(m[0], album) if m[0] in expected else m[0],
+                          markdown)
         # Keep the page and its photo metadata atomic; the viewer need not wait for another fetch.
         embedded = json.dumps(photos, ensure_ascii=False).replace('<', '\\u003c')
         page = stage / 'index.md'
-        page.write_text(page.read_text() + '\n<script type="application/json" id="australia-photo-data">'
+        page.write_text(markdown + '\n<script type="application/json" id="australia-photo-data">'
                         + embedded + '</script>\n')
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(stage, destination)
@@ -99,8 +115,9 @@ def install(root, archive_dir=None):
         title = html.escape(album['title'])
         page = root / 'docs/gallery/index.md'
         intro = page.read_text().replace('New photo collections will appear here.\n', '')
+        cover = revision_url(f'albums/{slug}/thumbs/{album["cover"]}', album)
         intro += (f'\n<div class="photo-grid" markdown="1">\n\n<figure markdown="1">\n'
-                  f'[![{title}](albums/{slug}/thumbs/{album["cover"]}){{ loading=lazy }}]'
+                  f'[![{title}]({cover}){{ loading=lazy }}]'
                   f'(albums/{slug}/index.md)\n<figcaption>{title} · {album["count"]} photos</figcaption>\n'
                   '</figure>\n\n</div>\n')
         page.write_text(intro)

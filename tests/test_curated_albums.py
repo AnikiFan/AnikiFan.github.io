@@ -15,7 +15,7 @@ class CuratedAlbumTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.metadata = self.root / 'content/gallery/australia'
         self.metadata.mkdir(parents=True)
-        (self.metadata / 'index.md').write_text('# 澳洲\n')
+        (self.metadata / 'index.md').write_text('# 澳洲\n[![photo](thumb/test.webp)](standard/test.webp)')
         variants = {tier: {'src': f'{tier}/test.webp', 'bytes': 5}
                     for tier in ('thumb', 'standard', 'hd')}
         variants['full'] = {'src': 'https://nextcloud.xiaofan.ac.cn/public.php/dav/files/test/full.jpg'}
@@ -48,6 +48,12 @@ class CuratedAlbumTests(unittest.TestCase):
         self.assertIn('id="australia-photo-data"', page)
         embedded = page.split('id="australia-photo-data">', 1)[1].split('</script>', 1)[0]
         self.assertEqual(json.loads(embedded), json.loads((destination / 'quality.json').read_text()))
+        suffix = '?v=' + self.album['archive_sha256'][:16]
+        self.assertIn(f'[![photo](thumb/test.webp{suffix})](standard/test.webp{suffix})', page)
+        published = json.loads(embedded)[0]['variants']
+        self.assertEqual(published['hd']['src'], 'hd/test.webp' + suffix)
+        self.assertEqual(published['full']['download']['src'], 'https://nextcloud.xiaofan.ac.cn/test/full.jpg' + suffix)
+        self.assertIn('thumbs/test.webp' + suffix, (self.root / 'docs/gallery/index.md').read_text())
         self.assertIn('Existing album', (self.root / 'docs/gallery/index.md').read_text())
         self.assertEqual(len(json.loads((self.root / 'build/nextcloud/nav.json').read_text())), 2)
 
