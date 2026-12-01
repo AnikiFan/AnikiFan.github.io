@@ -14,13 +14,13 @@ hide:
 
 # 2026 澳洲
 
-<p class="australia-intro">2026 年 11 月 21–25 日 · 133 张照片</p>
+<p class="australia-intro">2026 年 11 月 21–25 日 · 140 张照片</p>
 <p class="australia-quality-hint">点击照片，选择标准、高清或全分辨率查看与下载。</p>
 
 <nav class="australia-dates" aria-label="按日期浏览">
 <a href="#highlights">五星精选</a>
 <a href="#day-2026-11-21">11.21 <span>14</span></a>
-<a href="#day-2026-11-22">11.22 <span>42</span></a>
+<a href="#day-2026-11-22">11.22 <span>49</span></a>
 <a href="#day-2026-11-23">11.23 <span>29</span></a>
 <a href="#day-2026-11-24">11.24 <span>2</span></a>
 <a href="#day-2026-11-25">11.25 <span>43</span></a>
@@ -123,7 +123,7 @@ hide:
 
 </div>
 
-<h2 id="day-2026-11-22" class="australia-day">11 月 22 日 <span class="australia-count">42 张 · 四星</span></h2>
+<h2 id="day-2026-11-22" class="australia-day">11 月 22 日 <span class="australia-count">49 张 · 四星</span></h2>
 
 <div class="australia-grid" markdown="1">
 
@@ -335,6 +335,41 @@ hide:
 <figure class="australia-photo" markdown="1">
 [![2026-11-22 · DSC00365](thumbs/dsc00365-221.webp){ loading=lazy width=640 height=426 }](images/dsc00365-221.webp){ .australia-open data-photo="dsc00365-221" style="aspect-ratio: 640 / 426" data-type="image" data-gallery="australia" data-title="DSC00365" data-description="2026-11-22 · 4 星" }
 <figcaption>DSC00365</figcaption>
+</figure>
+
+<figure class="australia-photo" markdown="1">
+[![2026-11-22 · DSCF3000](thumbs/dscf3000.webp){ loading=lazy width=640 height=360 }](images/dscf3000.webp){ .australia-open data-photo="dscf3000" style="aspect-ratio: 640 / 360" data-type="image" data-gallery="australia" data-title="DSCF3000" data-description="2026-11-22 · 4 星" }
+<figcaption>DSCF3000</figcaption>
+</figure>
+
+<figure class="australia-photo" markdown="1">
+[![2026-11-22 · DSCF3001](thumbs/dscf3001.webp){ loading=lazy width=640 height=360 }](images/dscf3001.webp){ .australia-open data-photo="dscf3001" style="aspect-ratio: 640 / 360" data-type="image" data-gallery="australia" data-title="DSCF3001" data-description="2026-11-22 · 4 星" }
+<figcaption>DSCF3001</figcaption>
+</figure>
+
+<figure class="australia-photo" markdown="1">
+[![2026-11-22 · DSCF3053](thumbs/dscf3053.webp){ loading=lazy width=360 height=640 }](images/dscf3053.webp){ .australia-open data-photo="dscf3053" style="aspect-ratio: 360 / 640" data-type="image" data-gallery="australia" data-title="DSCF3053" data-description="2026-11-22 · 4 星" }
+<figcaption>DSCF3053</figcaption>
+</figure>
+
+<figure class="australia-photo" markdown="1">
+[![2026-11-22 · DSCF3054](thumbs/dscf3054.webp){ loading=lazy width=640 height=360 }](images/dscf3054.webp){ .australia-open data-photo="dscf3054" style="aspect-ratio: 640 / 360" data-type="image" data-gallery="australia" data-title="DSCF3054" data-description="2026-11-22 · 4 星" }
+<figcaption>DSCF3054</figcaption>
+</figure>
+
+<figure class="australia-photo" markdown="1">
+[![2026-11-22 · DSCF3056](thumbs/dscf3056.webp){ loading=lazy width=360 height=640 }](images/dscf3056.webp){ .australia-open data-photo="dscf3056" style="aspect-ratio: 360 / 640" data-type="image" data-gallery="australia" data-title="DSCF3056" data-description="2026-11-22 · 4 星" }
+<figcaption>DSCF3056</figcaption>
+</figure>
+
+<figure class="australia-photo" markdown="1">
+[![2026-11-22 · DSCF3058](thumbs/dscf3058.webp){ loading=lazy width=640 height=360 }](images/dscf3058.webp){ .australia-open data-photo="dscf3058" style="aspect-ratio: 640 / 360" data-type="image" data-gallery="australia" data-title="DSCF3058" data-description="2026-11-22 · 4 星" }
+<figcaption>DSCF3058</figcaption>
+</figure>
+
+<figure class="australia-photo" markdown="1">
+[![2026-11-22 · DSCF3221](thumbs/dscf3221.webp){ loading=lazy width=360 height=640 }](images/dscf3221.webp){ .australia-open data-photo="dscf3221" style="aspect-ratio: 360 / 640" data-type="image" data-gallery="australia" data-title="DSCF3221" data-description="2026-11-22 · 4 星" }
+<figcaption>DSCF3221</figcaption>
 </figure>
 
 </div>

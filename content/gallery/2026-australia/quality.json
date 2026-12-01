@@ -2850,6 +2850,356 @@
     }
   },
   {
+    "slug": "dscf3000",
+    "name": "DSCF3000",
+    "date": "2026-11-22",
+    "rating": 4,
+    "variants": {
+      "full": {
+        "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3000.jpg",
+        "width": 5472,
+        "height": 3080,
+        "bytes": 7262004,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3000.jpg",
+          "width": 5472,
+          "height": 3080,
+          "bytes": 7262004
+        }
+      },
+      "hd": {
+        "src": "hd/dscf3000.webp",
+        "width": 3840,
+        "height": 2161,
+        "bytes": 1297076,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/hd/dscf3000.jpg",
+          "width": 3840,
+          "height": 2161,
+          "bytes": 2577494
+        }
+      },
+      "standard": {
+        "src": "images/dscf3000.webp",
+        "width": 2560,
+        "height": 1441,
+        "bytes": 534304,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/standard/dscf3000.jpg",
+          "width": 2560,
+          "height": 1441,
+          "bytes": 1257527
+        }
+      },
+      "thumb": {
+        "src": "thumbs/dscf3000.webp",
+        "width": 640,
+        "height": 360,
+        "bytes": 41656
+      }
+    }
+  },
+  {
+    "slug": "dscf3001",
+    "name": "DSCF3001",
+    "date": "2026-11-22",
+    "rating": 4,
+    "variants": {
+      "full": {
+        "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3001.jpg",
+        "width": 5472,
+        "height": 3080,
+        "bytes": 6210630,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3001.jpg",
+          "width": 5472,
+          "height": 3080,
+          "bytes": 6210630
+        }
+      },
+      "hd": {
+        "src": "hd/dscf3001.webp",
+        "width": 3840,
+        "height": 2161,
+        "bytes": 810786,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/hd/dscf3001.jpg",
+          "width": 3840,
+          "height": 2161,
+          "bytes": 2053870
+        }
+      },
+      "standard": {
+        "src": "images/dscf3001.webp",
+        "width": 2560,
+        "height": 1441,
+        "bytes": 335744,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/standard/dscf3001.jpg",
+          "width": 2560,
+          "height": 1441,
+          "bytes": 1015605
+        }
+      },
+      "thumb": {
+        "src": "thumbs/dscf3001.webp",
+        "width": 640,
+        "height": 360,
+        "bytes": 36820
+      }
+    }
+  },
+  {
+    "slug": "dscf3053",
+    "name": "DSCF3053",
+    "date": "2026-11-22",
+    "rating": 4,
+    "variants": {
+      "full": {
+        "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3053.jpg",
+        "width": 3080,
+        "height": 5472,
+        "bytes": 5167800,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3053.jpg",
+          "width": 3080,
+          "height": 5472,
+          "bytes": 5167800
+        }
+      },
+      "hd": {
+        "src": "hd/dscf3053.webp",
+        "width": 2161,
+        "height": 3840,
+        "bytes": 572682,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/hd/dscf3053.jpg",
+          "width": 2161,
+          "height": 3840,
+          "bytes": 1595528
+        }
+      },
+      "standard": {
+        "src": "images/dscf3053.webp",
+        "width": 1441,
+        "height": 2560,
+        "bytes": 223064,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/standard/dscf3053.jpg",
+          "width": 1441,
+          "height": 2560,
+          "bytes": 721012
+        }
+      },
+      "thumb": {
+        "src": "thumbs/dscf3053.webp",
+        "width": 360,
+        "height": 640,
+        "bytes": 18598
+      }
+    }
+  },
+  {
+    "slug": "dscf3054",
+    "name": "DSCF3054",
+    "date": "2026-11-22",
+    "rating": 4,
+    "variants": {
+      "full": {
+        "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3054.jpg",
+        "width": 5472,
+        "height": 3080,
+        "bytes": 5433284,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3054.jpg",
+          "width": 5472,
+          "height": 3080,
+          "bytes": 5433284
+        }
+      },
+      "hd": {
+        "src": "hd/dscf3054.webp",
+        "width": 3840,
+        "height": 2161,
+        "bytes": 624600,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/hd/dscf3054.jpg",
+          "width": 3840,
+          "height": 2161,
+          "bytes": 1673138
+        }
+      },
+      "standard": {
+        "src": "images/dscf3054.webp",
+        "width": 2560,
+        "height": 1441,
+        "bytes": 234166,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/standard/dscf3054.jpg",
+          "width": 2560,
+          "height": 1441,
+          "bytes": 763516
+        }
+      },
+      "thumb": {
+        "src": "thumbs/dscf3054.webp",
+        "width": 640,
+        "height": 360,
+        "bytes": 22098
+      }
+    }
+  },
+  {
+    "slug": "dscf3056",
+    "name": "DSCF3056",
+    "date": "2026-11-22",
+    "rating": 4,
+    "variants": {
+      "full": {
+        "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3056.jpg",
+        "width": 3080,
+        "height": 5472,
+        "bytes": 5111197,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3056.jpg",
+          "width": 3080,
+          "height": 5472,
+          "bytes": 5111197
+        }
+      },
+      "hd": {
+        "src": "hd/dscf3056.webp",
+        "width": 2161,
+        "height": 3840,
+        "bytes": 553404,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/hd/dscf3056.jpg",
+          "width": 2161,
+          "height": 3840,
+          "bytes": 1621320
+        }
+      },
+      "standard": {
+        "src": "images/dscf3056.webp",
+        "width": 1441,
+        "height": 2560,
+        "bytes": 207818,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/standard/dscf3056.jpg",
+          "width": 1441,
+          "height": 2560,
+          "bytes": 758130
+        }
+      },
+      "thumb": {
+        "src": "thumbs/dscf3056.webp",
+        "width": 360,
+        "height": 640,
+        "bytes": 22394
+      }
+    }
+  },
+  {
+    "slug": "dscf3058",
+    "name": "DSCF3058",
+    "date": "2026-11-22",
+    "rating": 4,
+    "variants": {
+      "full": {
+        "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3058.jpg",
+        "width": 5472,
+        "height": 3080,
+        "bytes": 5401715,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3058.jpg",
+          "width": 5472,
+          "height": 3080,
+          "bytes": 5401715
+        }
+      },
+      "hd": {
+        "src": "hd/dscf3058.webp",
+        "width": 3840,
+        "height": 2161,
+        "bytes": 645540,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/hd/dscf3058.jpg",
+          "width": 3840,
+          "height": 2161,
+          "bytes": 1665264
+        }
+      },
+      "standard": {
+        "src": "images/dscf3058.webp",
+        "width": 2560,
+        "height": 1441,
+        "bytes": 248688,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/standard/dscf3058.jpg",
+          "width": 2560,
+          "height": 1441,
+          "bytes": 748555
+        }
+      },
+      "thumb": {
+        "src": "thumbs/dscf3058.webp",
+        "width": 640,
+        "height": 360,
+        "bytes": 19800
+      }
+    }
+  },
+  {
+    "slug": "dscf3221",
+    "name": "DSCF3221",
+    "date": "2026-11-22",
+    "rating": 4,
+    "variants": {
+      "full": {
+        "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3221.jpg",
+        "width": 3080,
+        "height": 5472,
+        "bytes": 6259161,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/full/dscf3221.jpg",
+          "width": 3080,
+          "height": 5472,
+          "bytes": 6259161
+        }
+      },
+      "hd": {
+        "src": "hd/dscf3221.webp",
+        "width": 2161,
+        "height": 3840,
+        "bytes": 1073716,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/hd/dscf3221.jpg",
+          "width": 2161,
+          "height": 3840,
+          "bytes": 2187869
+        }
+      },
+      "standard": {
+        "src": "images/dscf3221.webp",
+        "width": 1441,
+        "height": 2560,
+        "bytes": 414518,
+        "download": {
+          "src": "https://nextcloud.xiaofan.ac.cn/public.php/dav/files/w3y9BT5odTxEjZ8/jpg/standard/dscf3221.jpg",
+          "width": 1441,
+          "height": 2560,
+          "bytes": 1019736
+        }
+      },
+      "thumb": {
+        "src": "thumbs/dscf3221.webp",
+        "width": 360,
+        "height": 640,
+        "bytes": 29430
+      }
+    }
+  },
+  {
     "slug": "dsc00370-226",
     "name": "DSC00370",
     "date": "2026-11-23",
