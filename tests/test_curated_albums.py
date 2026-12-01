@@ -1,11 +1,13 @@
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
-from scripts.install_curated_albums import install, install_album
+from scripts.install_curated_albums import download_archive, install, install_album
 
 
 class CuratedAlbumTests(unittest.TestCase):
@@ -31,6 +33,28 @@ class CuratedAlbumTests(unittest.TestCase):
                       'archive_url': 'https://nextcloud.xiaofan.ac.cn/web.zip',
                       'archive_sha256': hashlib.sha256(self.archive.read_bytes()).hexdigest(),
                       'archive_bytes': self.archive.stat().st_size}
+
+    def test_range_download_retries_short_read_and_assembles_in_order(self):
+        payload = b'0123456789'
+        starts = []
+
+        def serve(request, timeout):
+            start, end = map(int, request.get_header('Range')[6:].split('-'))
+            starts.append(start)
+            data = payload[start:end+1]
+            if start == 4 and starts.count(4) == 1:
+                data = data[:-1]
+            response = BytesIO(data)
+            response.status = 206
+            response.headers = {'Content-Range': f'bytes {start}-{end}/{len(payload)}'}
+            return response
+
+        target = self.root / 'download.zip'
+        with patch('scripts.install_curated_albums.RANGE_SIZE', 4), \
+             patch('scripts.install_curated_albums.urlopen', side_effect=serve):
+            download_archive(dict(self.album, archive_bytes=len(payload)), target)
+        self.assertEqual(target.read_bytes(), payload)
+        self.assertCountEqual(starts, [0, 4, 4, 8])
 
     def test_install_merges_gallery_and_preserves_remote_full_resolution(self):
         (self.root / 'config').mkdir()

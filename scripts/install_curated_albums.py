@@ -1,18 +1,21 @@
 """Restore reviewed albums after Nextcloud sync; full-size JPEGs stay on Nextcloud."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import html
+from http.client import HTTPException
 import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import tempfile
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import zipfile
 
 MAX_ARCHIVE = 250 * 1024 * 1024
 MAX_EXPANDED = 400 * 1024 * 1024
+RANGE_SIZE = 4 * 1024 * 1024
 
 
 def revision_url(url, album):
@@ -20,6 +23,39 @@ def revision_url(url, album):
     version = 'v=' + album['archive_sha256'][:16]
     query = f'{parts.query}&{version}' if parts.query else version
     return parts._replace(query=query).geturl()
+
+
+def download_archive(album, archive):
+    size = album['archive_bytes']
+    if not 0 < size <= MAX_ARCHIVE:
+        raise ValueError('Invalid album archive size')
+
+    def fetch(start):
+        end = min(start + RANGE_SIZE, size) - 1
+        span = end - start + 1
+        request = Request(album['archive_url'], headers={
+            'Range': f'bytes={start}-{end}', 'Accept-Encoding': 'identity'})
+        for attempt in range(3):
+            try:
+                with urlopen(request, timeout=90) as response:
+                    if response.status == 206:
+                        if response.headers.get('Content-Range') != f'bytes {start}-{end}/{size}':
+                            raise OSError('Unexpected Content-Range')
+                    elif response.status != 200 or span != size:
+                        raise OSError(f'Expected a partial response, received HTTP {response.status}')
+                    chunk = response.read(span + 1)
+                    if len(chunk) != span:
+                        raise OSError(f'Received {len(chunk)} of {span} bytes')
+                    return chunk
+            except (OSError, HTTPException) as error:
+                if attempt == 2:
+                    raise OSError(f'Failed to download album bytes {start}-{end}') from error
+
+    with ThreadPoolExecutor(max_workers=4) as pool, archive.open('wb') as output:
+        for batch in range(0, size, 4 * RANGE_SIZE):
+            starts = range(batch, min(size, batch + 4 * RANGE_SIZE), RANGE_SIZE)
+            for chunk in pool.map(fetch, starts):
+                output.write(chunk)
 
 
 def install_album(root, album, archive):
@@ -101,13 +137,7 @@ def install(root, archive_dir=None):
             if archive_dir:
                 shutil.copyfile(archive_dir / PurePosixPath(url.path).name, archive)
             else:
-                total = 0
-                with urlopen(album['archive_url'], timeout=180) as response, archive.open('wb') as output:
-                    while chunk := response.read(1024 * 1024):
-                        total += len(chunk)
-                        if total > MAX_ARCHIVE:
-                            raise ValueError('Album download exceeds size limit')
-                        output.write(chunk)
+                download_archive(album, archive)
             if archive.stat().st_size != album['archive_bytes']:
                 raise ValueError('Incomplete album archive')
             install_album(root, album, archive)
