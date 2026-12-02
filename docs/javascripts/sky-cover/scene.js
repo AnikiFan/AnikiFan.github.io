@@ -67,38 +67,46 @@
 
     const base = (hero.dataset.skyAssets || 'assets/').replace(/\/?$/, '/');
     const textures = new Map();
+    const loadingImages = new Map();
     function asset(name) {
-      return window.SkyAssetMap?.[name] || new URL(base + name, document.baseURI).href;
+      if (window.SkyAssetMap?.[name]) return window.SkyAssetMap[name];
+      const url = new URL(base + name, document.baseURI);
+      if (hero.dataset.skyVersion) url.searchParams.set('v', hero.dataset.skyVersion);
+      return url.href;
+    }
+    function image(name) {
+      if (!loadingImages.has(name)) {
+        const pending = new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(Error('Unable to load sky-cover asset: ' + name));
+          img.src = asset(name);
+        });
+        loadingImages.set(name, pending);
+      }
+      return loadingImages.get(name);
     }
     function texture(name) {
       if (!textures.has(name)) {
-        textures.set(name, new Promise((resolve, reject) => {
-          const image = new Image();
-          image.crossOrigin = 'anonymous';
-          image.onload = () => {
-            try {
-              const tex = gl.createTexture();
-              gl.bindTexture(gl.TEXTURE_2D, tex);
-              gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-              gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-              // Arbitrary sized photos and cutouts must remain WebGL1-complete.
-              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-              resolve(tex);
-            } catch (error) {
-              reject(error);
-            }
-          };
-          image.onerror = () => reject(Error('Unable to load sky-cover asset: ' + name));
-          image.src = asset(name);
-        }));
+        const pending = image(name).then(img => {
+          const tex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          // Arbitrary sized photos and cutouts must remain WebGL1-complete.
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          return tex;
+        }).finally(() => loadingImages.delete(name));
+        textures.set(name, pending);
       }
       return textures.get(name);
     }
-    return { gl, asset, texture, skyProjection, program: (vs, fs) => link(gl, vs, fs) };
+    return { gl, asset, image, texture, skyProjection, program: (vs, fs) => link(gl, vs, fs) };
   }
 
   async function skyPass(scene) {
@@ -175,6 +183,7 @@
     const matching = selector => Array.from(document.querySelectorAll(selector)).filter(control =>
       hero.contains(control) || (hero.id && control.getAttribute('aria-controls') === hero.id));
     const pauseButtons = matching('[data-sky-pause]');
+    const flybyButtons = matching('[data-sky-flight]');
 
     // All layers use straight-alpha compositing. Reset shared state at pass boundaries.
     function draw(seconds) {
@@ -224,6 +233,10 @@
         button.setAttribute('aria-label', label);
         const text = button.querySelector('[data-sky-pause-label]');
         if (text) text.textContent = label;
+      }
+      for (const button of flybyButtons) {
+        button.title = paused ? 'Resume and watch a new flyby' : 'Watch another plane fly past';
+        button.setAttribute('aria-label', button.title);
       }
       invalidate();
     }
@@ -280,9 +293,10 @@
       setView(...views[event.key]);
     });
     for (const button of matching('[data-sky-home]')) on(button, 'click', () => setView(0, 0));
-    for (const button of matching('[data-sky-flight]')) on(button, 'click', () => {
-      elapsed = Number.isFinite(window.SkyFlight?.previewTime) ? window.SkyFlight.previewTime : 12;
-      setView(0, 0);
+    for (const button of flybyButtons) on(button, 'click', () => {
+      if (!drawPasses) return;
+      drawPasses[1].launch(elapsed, camera);
+      if (paused) setPause(false);
     });
     for (const button of pauseButtons) on(button, 'click', () => setPause(!paused));
     on(media, 'change', event => setPause(event.matches));

@@ -1,0 +1,8 @@
+The sky photograph and its cloud opacity map are adapted from Greg Zaal's
+“Kloofendal 48d Partly Cloudy” HDR panorama, published by Poly Haven under CC0.
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The 8K photographic panorama was reprojected to a 116° by 69° sky patch,
+mirrored for the meadow composition and lightly color graded. The aligned
+grayscale map estimates cloud opacity from the local clear-sky color.

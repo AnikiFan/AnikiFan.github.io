@@ -30,6 +30,7 @@ jobs:
           uv run --frozen python -m unittest discover -s tests -v
           node --check docs/javascripts/australia-quality.js
           node tests/test_quality_viewer.cjs docs/javascripts/australia-quality.js
+          node --test tests/test_sky_flights.cjs
       - name: Read the last published content fingerprint
         run: |
           mkdir -p build/nextcloud
