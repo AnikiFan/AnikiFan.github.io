@@ -6,7 +6,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from PIL import Image
-from scripts.sync_nextcloud import DAV, DavSource, Entry, LocalSource, safe_path, sync
+from scripts.sync_nextcloud import DAV, DavSource, Entry, LocalSource, prepare, replace_snapshot, safe_path, sync
 
 class SyncTests(unittest.TestCase):
     def setUp(self):
@@ -40,7 +40,7 @@ class SyncTests(unittest.TestCase):
         self.assertIn("render_macros: false", post.read_text())
         self.assertTrue((post.parent / "plot.png").exists())
         self.assertNotIn("PRIVATE_DRAFT_SENTINEL", "".join(p.read_text() for p in self.root.rglob("*.md")))
-        pictures = list((self.root / "docs/gallery/albums/lake/images").glob("*.webp"))
+        pictures = list((self.root / "docs/gallery/albums/Lake/images").glob("*.webp"))
         self.assertEqual(len(pictures), 1)
         with Image.open(pictures[0]) as image:
             self.assertLessEqual(max(image.size), 2560)
@@ -49,7 +49,17 @@ class SyncTests(unittest.TestCase):
         with Image.open(pictures[0].parent.parent / "thumbs" / pictures[0].name) as image:
             self.assertLessEqual(max(image.size), 640)
         self.assertEqual(json.loads((self.root / "build/nextcloud/nav.json").read_text())[0]["path"],
-                         "gallery/albums/lake/index.md")
+                         "gallery/albums/Lake/index.md")
+
+    def test_gallery_listing_generated_outside_tracked_source(self):
+        original = self.root / "docs/gallery/index.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("# My gallery fallback")
+        self.run_sync()
+        self.assertEqual(original.read_text(), "# My gallery fallback")
+        listing = (self.root / "build/nextcloud/gallery-index.md").read_text()
+        self.assertIn("albums/Lake/index.md", listing)
+        self.assertIn("Lake", listing)
 
     def test_unchanged_skip_and_stable_path_on_title_edit(self):
         self.run_sync()
@@ -67,7 +77,7 @@ class SyncTests(unittest.TestCase):
         (self.album / "Lake.jpg").unlink()
         self.run_sync()
         self.assertFalse((self.root / "docs/blog/posts/nextcloud/2026-11-14-first").exists())
-        self.assertFalse((self.root / "docs/gallery/albums/lake").exists())
+        self.assertFalse((self.root / "docs/gallery/albums/Lake").exists())
         self.assertEqual(existing.read_text(), "Existing GitHub content")
 
     def test_failure_preserves_last_good_snapshot(self):
@@ -88,6 +98,57 @@ class SyncTests(unittest.TestCase):
         with patch.object(self.client, "scan", side_effect=[entries, changed]):
             with self.assertRaisesRegex(ValueError, "changed during sync"):
                 self.run_sync()
+
+    def test_dry_check_and_expected_digest(self):
+        with patch.object(self.client, "download", side_effect=AssertionError("download during check")):
+            changed, digest = prepare(self.client, self.config, self.root, check_only=True)
+            self.assertTrue(changed)
+            self.assertFalse((self.root / "build").exists())
+            self.assertEqual(prepare(self.client, self.config, self.root, digest, True, True),
+                             (False, digest))
+            self.post.write_text("# A new title")
+            with self.assertRaisesRegex(ValueError, "since the initial check"):
+                prepare(self.client, self.config, self.root, expected_digest=digest)
+
+    def test_incremental_photo_downloads_replacements_moves_and_deletions(self):
+        self.config["dav_url"] = "https://cloud.example/public.php/dav/files/published/"
+        bay = self.album / "海 湾"
+        bay.mkdir()
+        photo = bay / "余晖.jpg"
+        Image.new("RGB", (90, 70), "red").save(photo)
+        def photo_calls():
+            with patch.object(self.client, "download", wraps=self.client.download) as download:
+                self.run_sync()
+            return sorted(args[0].path for args, _ in download.call_args_list
+                          if args[0].path.startswith("图库/"))
+        gallery = self.root / "docs/gallery/albums/Lake"
+        self.assertEqual(photo_calls(), ["图库/Lake/Lake.jpg", "图库/Lake/海 湾/余晖.jpg"])
+        first = json.loads((gallery / "quality.json").read_text())
+        url = lambda rows, tier: next(r for r in rows if r["name"] == "余晖")["variants"][tier]["src"]
+        self.assertIn(quote("海 湾/余晖.jpg"), url(first, "full"))
+        self.assertEqual(photo_calls(), [])
+        Image.new("RGB", (90, 70), "blue").save(photo)
+        self.assertEqual(photo_calls(), ["图库/Lake/海 湾/余晖.jpg"])
+        replacement = json.loads((gallery / "quality.json").read_text())
+        self.assertNotEqual(url(first, "standard"), url(replacement, "standard"))
+        self.assertNotEqual(url(first, "full"), url(replacement, "full"))
+        photo.rename(self.album / "renamed.jpg")
+        self.assertEqual(photo_calls(), ["图库/Lake/renamed.jpg"])
+        self.assertNotIn("余晖", (gallery / "index.md").read_text())
+        (self.album / "renamed.jpg").unlink()
+        self.assertEqual(photo_calls(), [])
+        self.assertEqual(len(json.loads((gallery / "quality.json").read_text())), 1)
+
+    def test_failed_install_restores_all_previous_outputs(self):
+        first, second = self.root / "first", self.root / "second"
+        first.write_text("original"); second.write_text("old")
+        replacement = self.root / "replacement"
+        replacement.write_text("new")
+        with self.assertRaises(FileNotFoundError):
+            replace_snapshot([(replacement, first), (self.root / "missing", second)],
+                             self.root / "backup")
+        self.assertEqual(first.read_text(), "original")
+        self.assertEqual(second.read_text(), "old")
 
     def test_missing_required_folder_aborts(self):
         self.run_sync()

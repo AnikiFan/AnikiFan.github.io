@@ -10,61 +10,111 @@ on:
   schedule:
     - cron: "3,13,23,33,43,53 * * * *"
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: pages-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 180
+    outputs:
+      changed: ${{ steps.inventory.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - name: Install dependencies and test content sync
+      - name: Install dependencies and test
         run: |
           uv sync --frozen
           uv run --frozen python -m unittest discover -s tests -v
           node --check docs/javascripts/australia-quality.js
           node tests/test_quality_viewer.cjs docs/javascripts/australia-quality.js
           node --test tests/test_sky_flights.cjs
-      - name: Read the last published content fingerprint
+      - name: Check the live publication and the shared folders
+        id: inventory
         run: |
           mkdir -p build/nextcloud
-          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
-            git fetch --depth=1 origin gh-pages
-            git show FETCH_HEAD:nextcloud-content.sha256 > build/nextcloud/previous.sha256 || true
+          args=(--check-only)
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == repository_dispatch ]]; then
+            if curl -fsS --retry 2 --max-time 20 \
+                "https://xiaofan.ac.cn/publication-state.txt?run=$GITHUB_RUN_ID" -o build/nextcloud/live.txt; then
+              read -r source_revision content_digest < build/nextcloud/live.txt
+              if [[ "$source_revision" == "$GITHUB_SHA" && "$content_digest" =~ ^[a-f0-9]{64}$ ]]; then
+                echo "$content_digest" > build/nextcloud/previous.sha256
+                args+=(--previous-hash build/nextcloud/previous.sha256 --skip-unchanged)
+              fi
+            fi
           fi
-      - name: Sync published Nextcloud content
-        id: sync
+          uv run --frozen python scripts/sync_nextcloud.py "${args[@]}"
+      - name: Restore rendered photos
+        if: steps.inventory.outputs.changed == 'true'
+        id: previews
+        uses: actions/cache/restore@v4
+        with:
+          path: build/nextcloud-cache
+          key: gallery-v1-${{ hashFiles('scripts/folder_gallery.py', 'uv.lock') }}-${{ steps.inventory.outputs.digest }}
+          restore-keys: |
+            gallery-v1-${{ hashFiles('scripts/folder_gallery.py', 'uv.lock') }}-
+      - name: Import prepared previews for a large initial collection
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.inventory.outputs.changed == 'true' && !steps.previews.outputs.cache-matched-key
+        env:
+          SEED: ${{ secrets.GALLERY_PREVIEW_SEED }}
         run: |
-          args=()
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            args+=(--skip-unchanged)
+          if [[ -n "$SEED" ]]; then
+            digest=$(jq -er .sha256 <<< "$SEED")
+            archive="$RUNNER_TEMP/previews.tar"
+            : > "$archive"
+            while IFS= read -r url; do
+              curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 "$url" -o "$RUNNER_TEMP/preview-part"
+              cat "$RUNNER_TEMP/preview-part" >> "$archive"
+            done < <(jq -er '.urls[]' <<< "$SEED")
+            echo "$digest  $RUNNER_TEMP/previews.tar" | sha256sum -c
+            mkdir -p build/nextcloud-cache
+            uv run --frozen python -c "import os, tarfile; tarfile.open(os.environ['RUNNER_TEMP'] + '/previews.tar').extractall('build/nextcloud-cache', filter='data')"
           fi
-          uv run --frozen python scripts/sync_nextcloud.py \
-            --previous-hash build/nextcloud/previous.sha256 "${args[@]}"
-      - name: Compile LaTeX document
-        if: steps.sync.outputs.changed == 'true'
+      - name: Prepare the published snapshot
+        if: steps.inventory.outputs.changed == 'true'
+        env:
+          EXPECTED: ${{ steps.inventory.outputs.digest }}
+        run: uv run --frozen python scripts/sync_nextcloud.py --expected-digest "$EXPECTED"
+      - name: Cache rendered photos for later edits
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.inventory.outputs.changed == 'true' && steps.previews.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/nextcloud-cache
+          key: ${{ steps.previews.outputs.cache-primary-key }}
+      - name: Compile CV
+        if: steps.inventory.outputs.changed == 'true'
         uses: xu-cheng/latex-action@v4
         with:
           root_file: cv.tex
           working_directory: ./docs/assets/cv
-      - name: Restore reviewed photo albums
-        if: steps.sync.outputs.changed == 'true'
-        run: uv run --frozen python scripts/install_curated_albums.py
       - name: Build site
-        if: steps.sync.outputs.changed == 'true'
+        if: steps.inventory.outputs.changed == 'true'
+        env:
+          DIGEST: ${{ steps.inventory.outputs.digest }}
         run: |
           uv run --frozen mkdocs build --strict
+          echo "$GITHUB_SHA $DIGEST" > site/publication-state.txt
           echo xiaofan.ac.cn > site/CNAME
-      - name: Deploy
-        if: steps.sync.outputs.changed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: peaceiris/actions-gh-pages@v4
+      - name: Upload website
+        if: steps.inventory.outputs.changed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v4
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./site
-
+          path: site
+  deploy:
+    if: needs.build.outputs.changed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publication.outputs.page_url }}
+    steps:
+      - name: Publish website
+        id: publication
+        uses: actions/deploy-pages@v4

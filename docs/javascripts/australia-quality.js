@@ -5,6 +5,7 @@
     dispose();
     const album = document.querySelector('.australia-album');
     if (!album) return;
+    const albumTitle = album.dataset.albumTitle || album.querySelector('h1')?.textContent || '相册';
     const controller = new AbortController();
     let dialog;
     dispose = () => {
@@ -27,7 +28,7 @@
       state(thumbnail.complete ? (thumbnail.naturalWidth > 0 ? 'ready' : 'error') : 'loading');
     }
     const manifestURL = new URL('../quality.json', links[0].href);
-    manifestURL.searchParams.set('v', '3');
+
     let photos = null;
     let loading = null;
     dialog = document.createElement('dialog');
@@ -36,7 +37,7 @@
     const icon = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
     dialog.innerHTML = `
       <header class="australia-viewer-header">
-        <div class="australia-viewer-heading"><span class="australia-viewer-eyebrow">2026 澳洲</span><h2 id="australia-viewer-title"></h2><p class="australia-viewer-caption"></p></div>
+        <div class="australia-viewer-heading"><span class="australia-viewer-eyebrow"></span><h2 id="australia-viewer-title"></h2><p class="australia-viewer-caption"></p></div>
         <div class="australia-viewer-actions">
           <button type="button" class="australia-zoom australia-icon-button" aria-label="查看实际像素" aria-pressed="false" title="查看实际像素">${icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4M8 10.5h5m-2.5-2.5v5"/>')}</button>
           <button type="button" class="australia-close australia-icon-button" aria-label="关闭照片" title="关闭 · Esc" autofocus>${icon('<path d="m6 6 12 12M18 6 6 18"/>')}</button>
@@ -59,10 +60,11 @@
           <button type="button" data-quality="hd" aria-pressed="false" title="长边 3840 像素">高清</button>
           <button type="button" data-quality="full" aria-pressed="false" title="保留原片尺寸">全分辨率</button>
         </div>
-        <a class="australia-download" download>${icon('<path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/>')}<span>下载 JPG</span><span class="australia-download-size"></span></a>
+        <a class="australia-download" download>${icon('<path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/>')}<span class="australia-download-label"></span><span class="australia-download-size"></span></a>
       </footer>`;
     document.body.append(dialog);
     const find = selector => dialog.querySelector(selector);
+    find('.australia-viewer-eyebrow').textContent = albumTitle;
     const title = find('#australia-viewer-title');
     const caption = find('.australia-viewer-caption');
     const status = find('.australia-viewer-status');
@@ -72,6 +74,8 @@
     const next = find('.australia-next');
     const counter = find('.australia-viewer-counter');
     const downloadSize = find('.australia-download-size');
+    const downloadLabel = find('.australia-download-label');
+    downloadLabel.textContent = '下载';
     const zoom = find('.australia-zoom');
     const retry = find('.australia-retry');
     const qualityButtons = [...dialog.querySelectorAll('[data-quality]')];
@@ -125,7 +129,7 @@
     function show() {
       stopLoading();
       if (!photos) {
-        title.textContent = '2026 澳洲';
+        title.textContent = albumTitle;
         caption.textContent = '正在准备照片预览';
         counter.textContent = `${String(index + 1).padStart(2, '0')} / ${links.length}`;
         status.textContent = '正在加载照片信息…';
@@ -148,20 +152,23 @@
       const ticket = request;
       const photo = photos[index];
       const variant = photo.variants[quality];
-      const jpeg = variant.download;
+      const file = variant.download;
+      const extension = file.extension || 'jpg';
+      const format = extension.toUpperCase();
       const src = new URL(variant.src, manifestURL).href;
-      const size = jpeg.bytes >= 1048576
-        ? `${(jpeg.bytes / 1048576).toFixed(1)} MB`
-        : `${Math.round(jpeg.bytes / 1024)} KB`;
+      const size = file.bytes >= 1048576
+        ? `${(file.bytes / 1048576).toFixed(1)} MB`
+        : `${Math.round(file.bytes / 1024)} KB`;
       const detail = `${labels[quality]} · ${variant.width} × ${variant.height}`;
       title.textContent = photo.name;
-      caption.textContent = `${photo.date} · ${photo.rating} 星`;
+      caption.textContent = [photo.date, photo.rating ? `${photo.rating} 星` : null].filter(Boolean).join(' · ');
       counter.textContent = `${String(index + 1).padStart(2, '0')} / ${photos.length}`;
       status.textContent = `正在加载 ${detail}`;
-      download.href = new URL(jpeg.src, manifestURL).href;
-      download.download = `${photo.name}-${quality}.jpg`;
+      download.href = new URL(file.src, manifestURL).href;
+      download.download = `${photo.name}-${quality}.${extension}`;
+      downloadLabel.textContent = `下载 ${format}`;
       downloadSize.textContent = size;
-      download.setAttribute('aria-label', `下载${labels[quality]} JPG，${size}`);
+      download.setAttribute('aria-label', `下载${labels[quality]} ${format}，${size}`);
       previous.disabled = index === 0;
       next.disabled = index === photos.length - 1;
       qualityButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.quality === quality)));
@@ -173,7 +180,7 @@
       if (shownIndex !== index) viewport.replaceChildren();
       const img = new Image();
       pending = img;
-      img.alt = `${photo.date} · ${photo.name}`;
+      img.alt = [photo.date, photo.name].filter(Boolean).join(' · ');
       img.decoding = 'async';
       img.onload = () => {
         if (ticket !== request || !dialog.open) return;

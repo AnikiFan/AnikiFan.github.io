@@ -29,7 +29,7 @@ const photos = ['first', 'second'].map(slug => ({slug, name: slug, date: '2026-1
   }]))}));
 const links = photos.map(photo => Object.assign(new Element(), {href: `http://localhost/album/images/${photo.slug}.webp`, dataset: {photo: photo.slug}}));
 links.forEach((link, index) => link.append(Object.assign(new Element(), options.thumbnails?.[index] || {complete: false, naturalWidth: 0})));
-const album = {querySelectorAll: () => links};
+const album = {dataset: {albumTitle: '测试旅行'}, querySelectorAll: () => links};
 const dialogs = [];
 const images = [];
 const requested = [];
@@ -42,7 +42,7 @@ const document = {
   getElementById: () => options.embedded ? {textContent: JSON.stringify(photos)} : null, readyState: 'complete', body: new Element(), querySelector: () => album,
   createElement() {
     const d = new Element(); d.nodes = {};
-    for (const selector of ['#australia-viewer-title','.australia-viewer-caption','.australia-viewer-status','.australia-viewer-image','.australia-download','.australia-previous','.australia-next','.australia-close','.australia-viewer-counter','.australia-download-size','.australia-zoom','.australia-retry']) d.nodes[selector] = new Element();
+    for (const selector of ['.australia-viewer-eyebrow','.australia-download-label','#australia-viewer-title','.australia-viewer-caption','.australia-viewer-status','.australia-viewer-image','.australia-download','.australia-previous','.australia-next','.australia-close','.australia-viewer-counter','.australia-download-size','.australia-zoom','.australia-retry']) d.nodes[selector] = new Element();
     d.buttons = tiers.map(tier => Object.assign(new Element(), {dataset: {quality: tier}}));
     dialogs.push(d); return d;
   }
@@ -57,6 +57,22 @@ return {photos, links, dialogs, images, requested, get fetchCalls() {return fetc
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
+  {
+    const {photos, links, dialogs} = harness({embedded: true});
+    const photo = photos[0];
+    photo.date = null;
+    photo.rating = null;
+    photo.variants.full.download.extension = 'png';
+    photo.variants.full.download.src = 'https://nextcloud.xiaofan.ac.cn/sample/image.png';
+    links[0].emit('click', {preventDefault() {}});
+    await tick();
+    const dialog = dialogs[0];
+    dialog.buttons[2].emit('click');
+    assert.equal(dialog.nodes['.australia-viewer-eyebrow'].textContent, '测试旅行');
+    assert.equal(dialog.nodes['.australia-viewer-caption'].textContent, '');
+    assert.equal(dialog.nodes['.australia-download-label'].textContent, '下载 PNG');
+    assert.equal(dialog.nodes['.australia-download'].download, 'first-full.png');
+  }
   {
     const {links} = harness({embedded: true, thumbnails: [{complete: true, naturalWidth: 640}, {complete: true, naturalWidth: 0}]});
     assert.equal(links[0].dataset.thumbnail, 'ready', 'Recognize cached thumbnails');

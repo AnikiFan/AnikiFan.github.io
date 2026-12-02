@@ -24,16 +24,14 @@ from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageOps
 import yaml
 
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 FILE_TYPES = IMAGE_TYPES | {".md", ".pdf"}
 MAX_FILE_BYTES = 40 * 1024 * 1024
-MAX_TOTAL_BYTES = 500 * 1024 * 1024
+MAX_TOTAL_BYTES = 16 * 1024 ** 3
 MAX_FILES = 2000
 DAV = "{DAV:}"
-Image.MAX_IMAGE_PIXELS = 90_000_000
 
 
 @dataclass(frozen=True)
@@ -146,6 +144,7 @@ class DavSource:
     def scan(self, folders):
         files = {}
         visited = set()
+        total_size = 0
         queue = list(folders)
         while queue:
             directory = queue.pop()
@@ -167,7 +166,8 @@ class DavSource:
                     if path in files:
                         raise ValueError("Duplicate file in DAV response")
                     files[path] = Entry(path, etag, size, prop.findtext(DAV + "getlastmodified") or "")
-                    if len(files) > MAX_FILES or sum(x.size for x in files.values()) > MAX_TOTAL_BYTES:
+                    total_size += size
+                    if len(files) > MAX_FILES or total_size > MAX_TOTAL_BYTES:
                         raise ValueError("Published content exceeds the configured size limit")
         return files
 
@@ -179,7 +179,7 @@ class DavSource:
 
 
 class LocalSource:
-    """Offline fixture source; never used by the deployed workflow."""
+    """Read a local published root, including for offline builds and tests."""
     def __init__(self, root):
         self.root = Path(root)
 
@@ -194,9 +194,11 @@ class LocalSource:
                     raise ValueError("Symlinks are not supported")
                 rel = p.relative_to(self.root).as_posix()
                 if p.is_file() and visible(rel) and p.suffix.lower() in FILE_TYPES:
-                    data = p.read_bytes()
-                    entries[rel] = Entry(rel, hashlib.sha256(data).hexdigest(), len(data),
-                                         datetime.fromtimestamp(p.stat().st_mtime).isoformat())
+                    with p.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    stat = p.stat()
+                    entries[rel] = Entry(rel, digest, stat.st_size,
+                                         datetime.fromtimestamp(stat.st_mtime).isoformat())
         return entries
 
     def download(self, entry):
@@ -204,7 +206,7 @@ class LocalSource:
 
 
 def fingerprint(entries, folders):
-    payload = {"format": 1, "folders": folders,
+    payload = {"format": 2, "folders": folders,
                "files": [[e.path, e.etag, e.size] for e in sorted(entries.values(), key=lambda e: e.path)]}
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -299,61 +301,26 @@ def make_blog(mirror, output, entries, folder):
     return len(posts)
 
 
-def gallery_image(source, target):
-    # Produce display images and thumbnails with corrected orientation, without EXIF.
-    with Image.open(source) as opened:
-        picture = ImageOps.exif_transpose(opened).convert("RGB")
-        picture.thumbnail((2560, 2560))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        picture.save(target, "WEBP", quality=88)
-        picture.thumbnail((640, 640))
-        thumb = target.parent.parent / "thumbs" / target.name
-        thumb.parent.mkdir(parents=True, exist_ok=True)
-        picture.save(thumb, "WEBP", quality=82)
-    return thumb
-
-
-def make_gallery(mirror, output, folder):
-    base = mirror / folder
-    albums = []
-    groups = [(p, p.name) for p in sorted(base.iterdir()) if p.is_dir() and visible(p.name)]
-    if any(p.suffix.lower() in IMAGE_TYPES for p in base.iterdir() if p.is_file()):
-        groups.insert(0, (base, "photos"))
-    seen = set()
-    for directory, identifier in groups:
-        images = sorted(p for p in (directory.glob("*") if directory == base else directory.rglob("*"))
-                        if p.is_file() and p.suffix.lower() in IMAGE_TYPES)
-        if not images:
-            continue
-        album_slug = slug(identifier)
-        if album_slug in seen:
-            raise ValueError("Two photo albums have the same URL slug")
-        seen.add(album_slug)
-        description = directory / "index.md"
-        meta, body = frontmatter(description.read_text(encoding="utf-8")) if description.exists() else ({}, "")
-        title = str(meta.get("title") or heading(body, identifier))
-        if not body:
-            body = "# " + title
-        target = output / album_slug
-        figures = []
-        cover = ""
-        for image in images:
-            label = image.stem
-            suffix = hashlib.sha256(image.relative_to(directory).as_posix().encode()).hexdigest()[:10]
-            filename = slug(image.stem) + "-" + suffix + ".webp"
-            gallery_image(image, target / "images" / filename)
-            cover = cover or filename
-            # Markdown links are resolved by MkDocs; lightbox uses the display image.
-            figures.append('<figure markdown="1">\n'
-                           f'[![{html.escape(label, quote=True).replace("[", "&#91;").replace("]", "&#93;")}]'
-                           f'(thumbs/{quote(filename)}){{ loading=lazy }}](images/{quote(filename)})'
-                           '{ .glightbox data-type="image" }\n'
-                           f'<figcaption>{html.escape(label)}</figcaption>\n</figure>')
-        body += '\n\n<div class="photo-grid" markdown="1">\n\n' + "\n\n".join(figures) + "\n\n</div>"
-        write_markdown(target / "index.md", {"title": title, "render_macros": False,
-                                           "nextcloud_content": True}, body)
-        albums.append({"title": title, "slug": album_slug, "cover": cover, "count": len(images)})
-    return albums
+def replace_snapshot(files, backup):
+    """Install all generated outputs together, restoring the previous set on failure."""
+    saved = []
+    installed = []
+    backup.mkdir()
+    try:
+        for index, (new, dest) in enumerate(files):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists():
+                old = backup / str(index)
+                dest.rename(old)
+                saved.append((old, dest))
+            new.rename(dest)
+            installed.append((dest, new))
+    except BaseException:
+        for dest, new in reversed(installed):
+            dest.rename(new)
+        for old, dest in reversed(saved):
+            old.rename(dest)
+        raise
 
 
 def apply_snapshot(source, config, root, entries, digest):
@@ -365,18 +332,40 @@ def apply_snapshot(source, config, root, entries, digest):
         mirror = stage / "source"
         for folder in folders:
             (mirror / safe_path(folder)).mkdir(parents=True)
+        gallery_folder = config["gallery_folder"]
+        revisions = {}
         for entry in entries.values():
             dest = mirror / safe_path(entry.path)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(source.download(entry))
-        if fingerprint(source.scan(folders), folders) != digest:
-            raise ValueError("Nextcloud changed during sync; retry on the next run")
+            if dest.suffix.lower() in IMAGE_TYPES and entry.path.startswith(gallery_folder + "/"):
+                # The generator needs the name and version to look up its derivatives.
+                # Fetch original bytes only when those derivatives are missing.
+                dest.touch()
+                revisions[entry.path] = json.dumps(
+                    [config.get("dav_url"), entry.path, entry.etag, entry.size],
+                    ensure_ascii=False, separators=(",", ":"))
+            else:
+                dest.write_bytes(source.download(entry))
+
+        def ensure_source(path):
+            entry = entries[path.relative_to(mirror).as_posix()]
+            if path.stat().st_size == 0:
+                path.write_bytes(source.download(entry))
+
         blog = stage / "blog"
         gallery = stage / "gallery"
         blog.mkdir()
         gallery.mkdir()
         count = make_blog(mirror, blog, entries, config["blog_folder"])
-        albums = make_gallery(mirror, gallery, config["gallery_folder"])
+        if __package__:
+            from .folder_gallery import make_folder_gallery
+        else:
+            from folder_gallery import make_folder_gallery
+        albums = make_folder_gallery(mirror, gallery, gallery_folder, dav_url=config.get("dav_url"),
+                                     cache_dir=root / "build/nextcloud-cache/gallery",
+                                     revisions=revisions, ensure_source=ensure_source)
+        if fingerprint(source.scan(folders), folders) != digest:
+            raise ValueError("Nextcloud changed during sync; retry on the next run")
         intro = "# Gallery\n\nPhotographs, places, and moments.\n"
         if albums:
             intro += '\n<div class="photo-grid" markdown="1">\n\n'
@@ -390,29 +379,36 @@ def apply_snapshot(source, config, root, entries, digest):
             intro += "</div>\n"
         else:
             intro += "\nNew photo collections will appear here.\n"
-        # Replace only generated folders, after the complete snapshot was validated.
-        for generated, destination in [(blog, root / "docs/blog/posts/nextcloud"),
-                                        (gallery, root / "docs/gallery/albums")]:
-            if destination.exists():
-                shutil.rmtree(destination)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(generated, destination)
-        write_markdown(root / "docs/gallery/index.md", {"render_macros": False}, intro)
+        (stage / "gallery-index.md").write_text(intro, encoding="utf-8")
         nav = [{"title": a["title"], "path": f'gallery/albums/{a["slug"]}/index.md'} for a in albums]
-        (build / "nav.json").write_text(json.dumps(nav, ensure_ascii=False), encoding="utf-8")
-        (root / "docs/nextcloud-content.sha256").write_text(digest + "\n")
+        (stage / "nav.json").write_text(json.dumps(nav, ensure_ascii=False), encoding="utf-8")
+        (stage / "digest").write_text(digest + "\n")
+        replace_snapshot([(blog, root / "docs/blog/posts/nextcloud"),
+                          (gallery, root / "docs/gallery/albums"),
+                          (stage / "gallery-index.md", build / "gallery-index.md"),
+                          (stage / "nav.json", build / "nav.json"),
+                          (stage / "digest", root / "docs/nextcloud-content.sha256")],
+                         stage / "previous")
     return count, len(albums)
 
 
-def sync(source, config, root, previous="", skip_unchanged=False):
+def prepare(source, config, root, previous="", skip_unchanged=False, check_only=False,
+            expected_digest=None):
     folders = [safe_path(config["blog_folder"]), safe_path(config["gallery_folder"])]
     entries = source.scan(folders)
     digest = fingerprint(entries, folders)
-    if skip_unchanged and digest == previous.strip():
-        return False
-    posts, albums = apply_snapshot(source, config, root, entries, digest)
-    print(f"Prepared {posts} Nextcloud posts and {albums} photo albums.")
-    return True
+    if expected_digest and digest != expected_digest:
+        raise ValueError("Nextcloud changed since the initial check; retry on the next run")
+    changed = not skip_unchanged or digest != previous.strip()
+    if changed and not check_only:
+        posts, albums = apply_snapshot(source, config, root, entries, digest)
+        print(f"Prepared {posts} Nextcloud posts and {albums} photo albums.")
+    return changed, digest
+
+
+def sync(source, config, root, previous="", skip_unchanged=False):
+    changed, _ = prepare(source, config, root, previous, skip_unchanged)
+    return changed
 
 
 def main():
@@ -421,15 +417,22 @@ def main():
     parser.add_argument("--local-source", type=Path, help="Offline fixture directory")
     parser.add_argument("--previous-hash", type=Path)
     parser.add_argument("--skip-unchanged", action="store_true")
+    parser.add_argument("--check-only", action="store_true",
+                        help="List published files and return the digest without downloading photos")
+    parser.add_argument("--expected-digest", help="Require the snapshot seen by the preflight check")
     args = parser.parse_args()
     config = json.loads((args.root / "config/nextcloud.json").read_text(encoding="utf-8"))
     source = LocalSource(args.local_source) if args.local_source else DavSource(config)
     previous = args.previous_hash.read_text().strip() if args.previous_hash and args.previous_hash.exists() else ""
-    changed = sync(source, config, args.root, previous, args.skip_unchanged)
+    changed, digest = prepare(source, config, args.root, previous, args.skip_unchanged,
+                              args.check_only, args.expected_digest)
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             out.write(f"changed={'true' if changed else 'false'}\n")
-    print("Content prepared for build." if changed else "Published content is unchanged; deployment skipped.")
+            out.write(f"digest={digest}\n")
+    print(f"Content fingerprint: {digest}")
+    if not changed:
+        print("Published content is unchanged; deployment skipped.")
 
 
 if __name__ == "__main__":
