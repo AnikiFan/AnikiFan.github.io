@@ -1,0 +1,98 @@
+/* Summer sky homepage cover */
+.hero.sky {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: 88vh;
+  height: 88svh;
+  min-height: min(28rem, 76svh);
+  max-height: 65rem;
+  background: #37769c;
+  color: #fffdf3;
+  user-select: none;
+}
+.sky.is-ready { cursor: grab; }
+.sky.is-dragging, .sky.is-dragging * { cursor: grabbing; }
+.sky:focus-visible { outline: 3px solid #f6e9ad; outline-offset: -4px; }
+.sky__poster, .sky__view, .sky__shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sky__poster { display: block; object-fit: cover; object-position: center; pointer-events: none; }
+.sky__view { opacity: 0; }
+.sky__view.is-ready { opacity: 1; }
+.sky__shade {
+  pointer-events: none;
+  background: linear-gradient(to top, rgba(11, 30, 41, .46), rgba(13, 38, 53, .12) 22%, transparent 50%);
+}
+.sky .hero__content {
+  position: absolute;
+  left: 6vw;
+  right: 6vw;
+  bottom: 15%;
+  color: inherit;
+  pointer-events: none;
+  text-shadow: 0 2px 16px rgba(15, 33, 44, .55);
+}
+.sky .hero__content h1 {
+  font: 400 clamp(3.2rem, 6.7vw, 5.6rem)/1.08 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.035em;
+  margin: 0 0 .21em;
+}
+.sky .hero__content p {
+  margin: 0;
+  font-size: clamp(.9rem, 1.6vw, 1.15rem);
+  line-height: 1.6;
+  letter-spacing: .015em;
+}
+.sky__controls {
+  position: absolute;
+  bottom: max(1.1rem, env(safe-area-inset-bottom));
+  left: 6vw;
+  right: 6vw;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font: 500 13px/1.2 system-ui, sans-serif;
+  color: #fff;
+}
+.sky.is-ready .sky__controls { display: flex; }
+.sky__hint { display: inline-flex; align-items: center; gap: 8px; text-shadow: 0 1px 5px #19313d; pointer-events: none; }
+.sky__hint-short { display: none; }
+.sky__buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 24px;
+  border: 1px solid rgba(255,255,255,.33);
+  color: white;
+  background: rgba(18, 43, 55, .67);
+}
+.sky__buttons button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  box-sizing: border-box;
+  min-width: 42px; height: 40px;
+  padding: 0 10px;
+  border: 0; border-radius: 22px; background: transparent;
+  color: inherit; font: inherit; cursor: pointer; white-space: nowrap;
+}
+.sky__buttons button:first-child { padding: 0 12px; }
+.sky__buttons button:hover, .sky__buttons button:focus-visible { background: rgba(255,255,255,.19); }
+.sky__buttons button:focus-visible { outline: 2px solid #fff6cf; outline-offset: 0; }
+.sky__controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.sky [data-sky-pause] .sky__play, .sky [data-sky-pause][aria-pressed="true"] .sky__pause { display: none; }
+.sky [data-sky-pause][aria-pressed="true"] .sky__play { display: inline; }
+@media (max-width: 640px) {
+  .sky .hero__content { bottom: 17%; }
+  .sky__controls { left: 5vw; right: 5vw; bottom: .9rem; gap: 6px; font-size: 12px; }
+  .sky__hint { gap: 5px; white-space: nowrap; }
+  .sky__hint-full { display: none; }
+  .sky__hint-short { display: inline; }
+  .sky__buttons button { min-width: 38px; padding: 0 8px; }
+}
+@media (max-width: 350px) { .sky__hint svg { display: none; } .sky__buttons { gap: 0; } }
