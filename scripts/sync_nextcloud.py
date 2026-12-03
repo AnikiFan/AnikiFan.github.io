@@ -40,6 +40,7 @@ class Entry:
     etag: str
     size: int
     modified: str
+    created: str = ""
 
 
 def safe_path(value: str) -> str:
@@ -82,7 +83,7 @@ class DavSource:
             headers["If-Match"] = etag
         body = (b'<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop>'
                 b'<d:resourcetype/><d:getetag/><d:getcontentlength/>'
-                b'<d:getlastmodified/></d:prop></d:propfind>') if method == "PROPFIND" else None
+                b'<d:getlastmodified/><d:creationdate/></d:prop></d:propfind>') if method == "PROPFIND" else None
         request = Request(self.base + quote(path, safe="/"), data=body,
                           headers=headers, method=method)
         for attempt in range(3):
@@ -165,7 +166,8 @@ class DavSource:
                         raise ValueError("Missing file metadata or oversized file")
                     if path in files:
                         raise ValueError("Duplicate file in DAV response")
-                    files[path] = Entry(path, etag, size, prop.findtext(DAV + "getlastmodified") or "")
+                    files[path] = Entry(path, etag, size, prop.findtext(DAV + "getlastmodified") or "",
+                                        prop.findtext(DAV + "creationdate") or "")
                     total_size += size
                     if len(files) > MAX_FILES or total_size > MAX_TOTAL_BYTES:
                         raise ValueError("Published content exceeds the configured size limit")
@@ -235,15 +237,19 @@ def heading(body, fallback):
     return match.group(1).strip() if match else fallback
 
 
-def created_date(meta, entry):
+def explicit_post_date(meta, name):
     value = meta.get("date")
     if isinstance(value, dict):
         value = value.get("created")
     if value:
         return date.fromisoformat(str(value)[:10])
-    match = re.search(r"(?:^|/)(\d{4}-\d{2}-\d{2})(?:[-_/]|$)", entry.path)
-    if match:
-        return date.fromisoformat(match.group(1))
+    match = re.match(r"^(\d{4}-\d{2}-\d{2})(?:[-_ ]|$)", name)
+    return date.fromisoformat(match.group(1)) if match else None
+
+
+def file_date(entry):
+    if entry.created:
+        return datetime.fromisoformat(entry.created).date()
     try:
         return datetime.fromisoformat(entry.modified).date()
     except ValueError:
@@ -257,48 +263,89 @@ def write_markdown(path, meta, body):
 
 
 def make_blog(mirror, output, entries, folder):
+    if __package__:
+        from .blog_paths import blog_segment
+    else:
+        from blog_paths import blog_segment
+
     base = mirror / folder
-    posts = []
-    seen = set()
-    # A blog post can be a top-level .md file or a folder containing index.md.
-    for p in sorted(base.iterdir()):
-        if p.is_dir() and visible(p.name):
-            candidates = [x for x in p.glob("*.md") if visible(x.name)]
-            if not candidates:
-                continue
-            if len(candidates) != 1:
-                raise ValueError(f"Keep one article Markdown file in each blog folder: {p.name}")
-            posts.append((candidates[0], p, p.name))
-        elif p.is_file() and p.suffix.lower() == ".md":
-            posts.append((p, None, p.stem))
-    for article, asset_dir, identifier in posts:
+    articles = []
+    assets = []
+    for path in sorted(base.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(base)
+        if path.suffix.lower() == ".md":
+            if not any(part.startswith(".") for part in relative.parts):
+                articles.append(relative)
+        else:
+            assets.append(relative)
+
+    # Retain the original paths so links to images, PDFs and other posts
+    # still resolve in MkDocs even though a post's public permalink differs.
+    article_dirs = {path.parent for path in articles}
+    for relative in assets:
+        if any(parent in article_dirs for parent in relative.parents):
+            dest = output / relative
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(base / relative, dest)
+
+    # Originally a first-level folder could use any name for its single .md.
+    # Retain its folder-based URL while treating other loose files as posts.
+    top_level_counts = {}
+    for path in articles:
+        if len(path.parts) == 2:
+            first = path.parts[0]
+            top_level_counts[first] = top_level_counts.get(first, 0) + 1
+
+    routes = set()
+    for relative in articles:
+        article = base / relative
         entry = entries[article.relative_to(mirror).as_posix()]
         meta, body = frontmatter(article.read_text(encoding="utf-8"))
         if meta.get("draft"):
             raise ValueError("Move drafts out of the public Published folder before syncing")
-        post_slug = slug(identifier)
-        if post_slug in seen:
-            raise ValueError("Two articles have the same URL slug")
-        seen.add(post_slug)
+
+        first = relative.parts[0]
+        folder_post = len(relative.parts) > 1 and (
+            relative.name == "index.md" or len(relative.parts) == 2 and top_level_counts[first] == 1
+        )
+        post_path = relative.parent if folder_post else relative.with_suffix("")
+        groups = post_path.parent.parts
+        identifier = post_path.name
+        date_prefix = explicit_post_date(meta, identifier)
+        components = [blog_segment(part) for part in post_path.parts]
+        if date_prefix:
+            # Established first-level dated posts used a lower-case slug.
+            if not groups:
+                components = [slug(identifier)]
+            route = "/".join([date_prefix.strftime("%Y/%m/%d"), *components])
+        else:
+            route = "/".join(["articles", *components])
+        if route in routes:
+            raise ValueError(f"Two articles have the same URL slug: {route}")
+        routes.add(route)
+
         title = str(meta.get("title") or heading(body, identifier))
-        allowed = {k: v for k, v in meta.items() if k in {"description", "categories", "tags"}}
-        allowed.update({"title": title, "date": {"created": created_date(meta, entry)},
-                        "slug": post_slug, "render_macros": False, "nextcloud_content": True})
+        allowed = {k: v for k, v in meta.items() if k in {"description", "links", "tags", "pin", "readtime"}}
+        categories = meta.get("categories") or []
+        if isinstance(categories, str):
+            categories = [categories]
+        if not isinstance(categories, list) or not all(isinstance(name, str) for name in categories):
+            raise ValueError(f"Expected category names in {relative}")
+        inherited = [" / ".join(groups[:i]) for i in range(1, len(groups) + 1)]
+        categories = list(dict.fromkeys([*inherited, *categories]))
+        if categories:
+            allowed["categories"] = categories
+        allowed.update({"title": title, "date": {"created": date_prefix or file_date(entry)},
+                        "slug": route, "render_macros": False, "nextcloud_content": True})
         if not re.search(r"^#\s", body, re.M):
             body = "# " + title + "\n\n" + body
         if "<!-- more -->" not in body:
             pieces = body.split("\n\n", 2)
             body = "\n\n".join(pieces[:2]) + "\n\n<!-- more -->\n\n" + "\n\n".join(pieces[2:])
-        target = output / post_slug
-        target.mkdir(parents=True)
-        if asset_dir:
-            for asset in asset_dir.rglob("*"):
-                if asset.is_file() and asset.suffix.lower() != ".md":
-                    dest = target / asset.relative_to(asset_dir)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(asset, dest)
-        write_markdown(target / "index.md", allowed, body)
-    return len(posts)
+        write_markdown(output / relative, allowed, body)
+    return len(articles)
 
 
 def replace_snapshot(files, backup):

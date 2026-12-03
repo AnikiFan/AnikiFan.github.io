@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from PIL import Image
-from scripts.sync_nextcloud import DAV, DavSource, Entry, LocalSource, prepare, replace_snapshot, safe_path, sync
+from scripts.sync_nextcloud import DAV, DavSource, Entry, LocalSource, file_date, frontmatter, prepare, replace_snapshot, safe_path, sync
 
 class SyncTests(unittest.TestCase):
     def setUp(self):
@@ -50,6 +51,69 @@ class SyncTests(unittest.TestCase):
             self.assertLessEqual(max(image.size), 640)
         self.assertEqual(json.loads((self.root / "build/nextcloud/nav.json").read_text())[0]["path"],
                          "gallery/albums/Lake/index.md")
+
+    def test_nested_blog_folders_create_categories_and_stable_independent_routes(self):
+        root = self.cloud / "博客"
+        generated = self.root / "docs/blog/posts/nextcloud"
+        groups = ("摄影", "研究/视觉")
+        for category in groups:
+            post = root / category / "街景" / "index.md"
+            post.parent.mkdir(parents=True)
+            post.write_text("# 街头的光线\n\n![街景](街头.jpg)\n")
+            (post.parent / "街头.jpg").write_bytes(b"image")
+        self.run_sync()
+        for category in groups:
+            article = generated / category / "街景/index.md"
+            meta, body = frontmatter(article.read_text())
+            self.assertEqual(meta["slug"], f"articles/{category}/街景")
+            self.assertEqual(meta["categories"], ["摄影"] if category == "摄影" else ["研究", "研究 / 视觉"])
+            self.assertEqual(meta["title"], "街头的光线")
+            self.assertIn("![街景](街头.jpg)", body)
+            self.assertEqual((article.parent / "街头.jpg").read_bytes(), b"image")
+
+        path = root / "摄影/街景/index.md"
+        path.write_text("# 黄昏街景\n\n更新后的正文。")
+        os.utime(path, (1697328000, 1697328000))
+        (root / "摄影/街景/街头.jpg").unlink()
+        self.run_sync()
+        meta, body = frontmatter((generated / "摄影/街景/index.md").read_text())
+        self.assertEqual(meta["slug"], "articles/摄影/街景")
+        self.assertEqual(meta["title"], "黄昏街景")
+        self.assertFalse((generated / "摄影/街景/街头.jpg").exists())
+        (root / "摄影/街景").rename(root / "街景")
+        self.run_sync()
+        self.assertFalse((generated / "摄影/街景/index.md").exists())
+        self.assertEqual(frontmatter((generated / "街景/index.md").read_text())[0]["slug"], "articles/街景")
+
+    def test_explicit_date_legacy_permalink_and_standalone_markdown(self):
+        root = self.cloud / "博客"
+        generated = self.root / "docs/blog/posts/nextcloud"
+        (root / "Happy New Years.md").write_text(
+            "---\ndate: 2023-12-31\nlinks: [index.md, blog/index.md]\n---\n# Happy new years eve!"
+        )
+        (root / "札记.md").write_text("# 札记\n\n[另见](2026-11-14-first/index.md)\n")
+        self.run_sync()
+        for source, route in [
+            ("Happy New Years.md", "2023/12/31/happy-new-years"),
+            ("2026-11-14-first/index.md", "2026/11/14/2026-11-14-first"),
+            ("札记.md", "articles/札记"),
+        ]:
+            self.assertEqual(frontmatter((generated / source).read_text())[0]["slug"], route)
+        self.assertEqual(frontmatter((generated / "Happy New Years.md").read_text())[0]["links"],
+                         ["index.md", "blog/index.md"])
+        self.assertIn("](2026-11-14-first/index.md)", (generated / "札记.md").read_text())
+
+    def test_nested_article_does_not_change_legacy_folder_permalink(self):
+        self.post.rename(self.post.with_name("article.md"))
+        self.run_sync()
+        path = self.root / "docs/blog/posts/nextcloud/2026-11-14-first/article.md"
+        expected = "2026/11/14/2026-11-14-first"
+        self.assertEqual(frontmatter(path.read_text())[0]["slug"], expected)
+        child = self.post.parent / "collection/new/index.md"
+        child.parent.mkdir(parents=True)
+        child.write_text("# Another article\n")
+        self.run_sync()
+        self.assertEqual(frontmatter(path.read_text())[0]["slug"], expected)
 
     def test_gallery_listing_generated_outside_tracked_source(self):
         original = self.root / "docs/gallery/index.md"
@@ -200,6 +264,7 @@ class DavTests(unittest.TestCase):
             resource = ET.SubElement(prop, DAV + "resourcetype")
             if folder:
                 ET.SubElement(resource, DAV + "collection")
+            ET.SubElement(prop, DAV + "creationdate").text = "2026-11-13T05:30:00Z"
             ET.SubElement(prop, DAV + "getetag").text = '"revision"'
             ET.SubElement(prop, DAV + "getcontentlength").text = "10"
         return ET.tostring(root)
@@ -208,7 +273,9 @@ class DavTests(unittest.TestCase):
         base = "/public.php/dav/files/token/" + quote("博客")
         xml = self.listing([(base + "/", True, "200 OK"), (base + "/" + quote("第一篇.md"), False, "200 OK")])
         with patch.object(self.client, "request", return_value=xml):
-            self.assertEqual(self.client.scan(["博客"])["博客/第一篇.md"].etag, '"revision"')
+            entry = self.client.scan(["博客"])["博客/第一篇.md"]
+            self.assertEqual(entry.etag, '"revision"')
+            self.assertEqual(file_date(entry).isoformat(), "2026-11-13")
 
     def test_invalid_responses(self):
         base = "/public.php/dav/files/token/" + quote("博客")

@@ -57,7 +57,8 @@ theme:
     logo: material/account-circle
 
 plugins:
-  - blog
+  - blog:
+      post_url_format: "{slug}"
   - search:
       separator: '[\s\u200b\-_,:!=\[\]()"`/]+|\.(?!\d)|&[lg]t;|(?!\b)(?=[A-Z][a-z])'
   - minify:
@@ -124,14 +125,16 @@ nav:
     - projects/index.md
     - Campus Beamer: projects/campus-beamer.md
     - My First Project: projects/test.md
-  - Notes:
-    - notes/index.md
   - Gallery:
     - gallery/index.md
 
 # Keep the legacy empty page reachable by its original URL.
 not_in_nav: |
   /gallery/tongji.md
+
+# Nextcloud Text keeps a post's pasted images in a hidden attachment folder.
+exclude_docs: |
+  !/blog/posts/nextcloud/**/.attachments.*/**
 
 extra:
   generator: false

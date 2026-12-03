@@ -18,21 +18,22 @@
 
 ## 写一篇博客
 
-1. 在“草稿”中新建一个文章文件夹，例如 2026-11-14-my-first-post。
-2. 把“模板 / 博客模板.md”复制进去，重命名为 index.md。
-3. 修改标题、日期和正文。一个文章文件夹保留一个 Markdown 文件。
-4. 配图也放进这个文件夹，正文使用相对路径，例如 ![图注](figure.png)。
-   Nextcloud Text 创建的 .attachments.* 配图文件夹也会同步。
-5. 完成后，把整个文章文件夹移到“已发布 / 博客”。
+在 `个人网站/已发布/博客/` 中，一篇文章使用一个文件夹，正文文件名为 `index.md`。放在文章外层的文件夹是分类，可以继续嵌套。下面这篇中文示例可以直接复制到「草稿」里试写。
 
-发布后，直接在已发布文件夹中修改原文或替换图片即可。
-文章网址取决于日期与文件夹名；修改标题不会改变网址。
-请尽量保留已经发布的文件夹名和日期，以免旧链接失效。
-日期优先使用模板中的 date；没有 date 时读取文件夹开头的 YYYY-MM-DD，
-再没有则使用文件修改日期，因此推荐保留模板里的 date。
+```text
+个人网站/已发布/博客/
+└── 网站手记/
+    └── 从一张照片写起/
+        ├── index.md
+        └── 澳洲相册封面.jpg
+```
 
-单独放在博客目录中的 .md 文件也支持作为文字文章；有配图时建议使用上述文章文件夹方式。
-支持 Markdown、JPG、JPEG、PNG、WebP、GIF 和 PDF 附件，其他格式不会同步。
+1. 在「草稿」里新建文章文件夹，把「模板/博客模板.md」复制进去并命名为 `index.md`。第一行用 `# 文章标题`，空一行开始写正文。日期和分类信息都可以省略。
+2. 配图放在文章旁边，在正文里写 `![图片说明](澳洲相册封面.jpg)`。附件也可以放在文章的子文件夹里，例如 `[下载讲义](附件/讲义.pdf)`。支持 JPG、JPEG、PNG、WebP、GIF 和 PDF。
+3. 写好后，将文章文件夹移入「已发布/博客」或其中的分类文件夹。直接放在根目录的文章同样会出现在 Blog 首页。
+4. 更新正文或同名替换配图，只需保存网盘文件。把文章移回「草稿」，下次发布时网页就会撤下。改文章标题会保留原有链接。移动或重命名文章文件夹可能改变链接。
+
+未填日期时，网站默认使用网盘记录的文件创建日期。希望指定发表日期时，可在文件开头添加 `date: 2026-12-03` 的 YAML 信息，也可使用带日期前缀的文章文件夹名，例如 `2026-12-03-reading`。博客根目录中的单个 Markdown 文件也沿用原有发布方式。
 
 ## 添加和维护相册
 
@@ -48,9 +49,9 @@
 
 ## 更新与撤下
 
-在网盘中新增、同名替换、移动或删除照片，成功发布后网页会同步更新。要撤下整个相册，把对应文件夹移回草稿。已经公开的内容可能仍在访客缓存或早期版本中。
+在网盘中新增、编辑、移动或删除文章与照片，成功发布后网页会同步更新。要撤下整个相册，把对应文件夹移回草稿。已经公开的内容可能仍在访客缓存或早期版本中。
 
-GitHub Actions 按每 10 分钟检查一次的计划运行，排队和图片处理可能增加等待时间。同步只处理指定的已发布目录，复用未变照片的预览。检查发现变化后直接部署网站文件，照片变化不会产生 Git 提交。发布前会复查网盘快照，读取或构建失败时继续提供之前成功发布的网页。
+GitHub Actions 按每 10 分钟检查一次的计划运行，排队和图片处理可能增加等待时间。同步只处理指定的已发布目录，复用未变照片的预览。检查发现变化后直接部署网站文件，文章和照片的变化都不会产生 Git 提交。发布前会复查网盘快照，读取或构建失败时继续提供之前成功发布的网页。
 
 ## 查看发布状态
 
@@ -62,7 +63,7 @@ GitHub Actions 按每 10 分钟检查一次的计划运行，排队和图片处�
 
 ## Implementation and validation
 
-`config/nextcloud.json` contains the read-only public DAV share for the published blog and gallery. The build fingerprints supported paths, ETags and sizes. It verifies the snapshot again before installing the generated pages. The gallery landing page, navigation, image variants and photo metadata are generated in ignored locations. All Markdown articles must have valid metadata.
+`config/nextcloud.json` contains the read-only public DAV share for the published blog and gallery. The build fingerprints supported paths, ETags and sizes. It verifies the snapshot again before installing the generated pages. The gallery landing page, navigation, image variants and photo metadata are generated in ignored locations. Blog posts may be plain Markdown. Folder names supply categories and a stable path; a dated folder or explicit publication date retains the dated URL format.
 
 CI compares the current source revision and content digest against the deployed `publication-state.txt`. Unchanged scheduled checks finish without rebuilding. A changed snapshot is deployed with GitHub Pages artifacts. The gallery derivative cache is keyed by the photo revision and rendering settings. If it is missing, the next build recreates it from the share. Production publishing uses the repository's GitHub Actions Pages source.
 
