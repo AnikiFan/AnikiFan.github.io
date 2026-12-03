@@ -103,6 +103,22 @@ class SyncTests(unittest.TestCase):
                          ["index.md", "blog/index.md"])
         self.assertIn("](2026-11-14-first/index.md)", (generated / "札记.md").read_text())
 
+    def test_loose_file_in_category_keeps_its_route_when_siblings_change(self):
+        source = self.cloud / "博客/研究"
+        source.mkdir()
+        (source / "第一篇.md").write_text("# 第一篇")
+        generated = self.root / "docs/blog/posts/nextcloud/研究"
+        for added in (False, True):
+            if added:
+                (source / "第二篇.md").write_text("# 第二篇")
+            self.run_sync()
+            first, _ = frontmatter((generated / "第一篇.md").read_text())
+            self.assertEqual(first["categories"], ["研究"])
+            self.assertEqual(first["slug"], "articles/研究/第一篇")
+        second, _ = frontmatter((generated / "第二篇.md").read_text())
+        self.assertEqual(second["categories"], ["研究"])
+        self.assertEqual(second["slug"], "articles/研究/第二篇")
+
     def test_nested_article_does_not_change_legacy_folder_permalink(self):
         self.post.rename(self.post.with_name("article.md"))
         self.run_sync()

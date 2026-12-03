@@ -290,14 +290,6 @@ def make_blog(mirror, output, entries, folder):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(base / relative, dest)
 
-    # Originally a first-level folder could use any name for its single .md.
-    # Retain its folder-based URL while treating other loose files as posts.
-    top_level_counts = {}
-    for path in articles:
-        if len(path.parts) == 2:
-            first = path.parts[0]
-            top_level_counts[first] = top_level_counts.get(first, 0) + 1
-
     routes = set()
     for relative in articles:
         article = base / relative
@@ -306,10 +298,10 @@ def make_blog(mirror, output, entries, folder):
         if meta.get("draft"):
             raise ValueError("Move drafts out of the public Published folder before syncing")
 
-        first = relative.parts[0]
-        folder_post = len(relative.parts) > 1 and (
-            relative.name == "index.md" or len(relative.parts) == 2 and top_level_counts[first] == 1
-        )
+        # Dated first-level article folders historically accepted any manuscript
+        # filename. In a category, each loose .md always keeps its own route.
+        dated_article_folder = len(relative.parts) == 2 and explicit_post_date({}, relative.parent.name)
+        folder_post = (relative.name == "index.md" and len(relative.parts) > 1) or dated_article_folder
         post_path = relative.parent if folder_post else relative.with_suffix("")
         groups = post_path.parent.parts
         identifier = post_path.name
