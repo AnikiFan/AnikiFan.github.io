@@ -17,6 +17,7 @@ from urllib.parse import quote
 from PIL import Image, ImageOps
 
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+VIDEO_TIERS = ("720p", "480p")
 HIGHLIGHTS = "五星精选"
 # Bump when the on-disk derivative format or conversion settings change.
 CACHE_VERSION = "web-gallery-1"
@@ -240,12 +241,17 @@ def _album_content(title, description, photos, videos, metadata):
         if video_groups[group]:
             body.append('<div class="australia-videos">')
             for video in video_groups[group]:
-                name, url = esc(video["name"]), esc(video["src"])
+                name = esc(video["name"])
+                sources = esc(json.dumps(video["sources"], ensure_ascii=False, separators=(",", ":")))
+                url = esc(video["sources"][0]["src"])
+                preview = f' data-video-preview="{esc(video["preview"])}"' if video["preview"] else ""
                 poster = f' poster="{esc(video["poster"])}"' if video["poster"] else ""
                 body += ['<figure class="australia-video">',
-                         f'<video controls playsinline preload="none" aria-label="{name}"{poster}>',
-                         f'<source src="{url}" type="video/mp4">',
-                         f'<a href="{url}">播放 {name}</a></video>',
+                         f'<a class="australia-video-open" href="{url}" aria-label="播放 {name}" '
+                         f'data-video-title="{name}" data-video-sources="{sources}"{preview}>',
+                         f'<video muted loop playsinline preload="none" aria-hidden="true"{poster}></video></a>',
+                         f'<noscript><video class="australia-video-fallback" controls playsinline preload="none" '
+                         f'aria-label="{name}" src="{url}"{poster}></video></noscript>',
                          f'<figcaption>{name}</figcaption>', '</figure>']
             body += ["</div>", ""]
         if not photo_groups[group]:
@@ -273,6 +279,41 @@ def _stream_url(path, mirror, dav_url, revisions):
         stat = path.stat()
         revision = f"{stat.st_mtime_ns}-{stat.st_ctime_ns}-{stat.st_size}"
     return dav_url.rstrip("/") + "/" + quote(relative, safe="/") + "?v=" + _digest(revision)[:12]
+
+
+def _album_media(sources, directory, mirror, dav_url, revisions):
+    images, masters = [], []
+    companions = defaultdict(dict)
+    for path in sources:
+        stem = path.with_suffix("")
+        role = stem.suffix.lower().lstrip(".")
+        if path.suffix.lower() == ".mp4":
+            if role in (*VIDEO_TIERS, "preview"):
+                companions[stem.with_suffix("")][role] = path
+            else:
+                masters.append(path)
+        elif path.suffix.lower() == ".jpg" and role == "poster":
+            companions[stem.with_suffix("")]["poster"] = path
+        else:
+            images.append(path)
+
+    if masters and not dav_url:
+        raise ValueError("A public dav_url is required to stream gallery videos")
+
+    def stream(path):
+        return _stream_url(path, mirror, dav_url, revisions)
+
+    videos = []
+    for master in masters:
+        parts = companions.get(master.with_suffix(""), {})
+        playback = [{"label": "原画", "src": stream(master)}]
+        playback.extend({"label": tier, "src": stream(parts[tier])} for tier in VIDEO_TIERS if tier in parts)
+        videos.append((master.relative_to(directory), {
+            "name": master.stem, "sources": playback,
+            "preview": stream(parts["preview"]) if "preview" in parts else None,
+            "poster": stream(parts["poster"]) if "poster" in parts else None,
+        }))
+    return images, videos
 
 
 def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None, revisions=None,
@@ -305,7 +346,8 @@ def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None,
         items = directory.iterdir() if directory == base else directory.rglob("*")
         sources = sorted(p for p in items if p.is_file() and p.suffix.lower() in media_types
                          and all(not s.startswith(".") for s in p.relative_to(directory).parts))
-        if not sources:
+        images, videos = _album_media(sources, directory, mirror, dav_url, revisions)
+        if not images and not videos:
             continue
         album_slug = "photos" if directory == base else _album_slug(name)
         desc = directory / "index.md"
@@ -313,27 +355,11 @@ def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None,
         title = str(meta.get("title") or heading(description, name))
         target = output / album_slug
         photos = []
-        videos = []
-        posters = set()
         cover = None
-        for source in sources:
-            if source.suffix.lower() != ".mp4":
-                continue
-            if not dav_url:
-                raise ValueError("A public dav_url is required to stream gallery videos")
-            poster = source.with_suffix(".poster.jpg")
-            poster_url = None
-            if poster.is_file() and not poster.is_symlink():
-                posters.add(poster)
-                poster_url = _stream_url(poster, mirror, dav_url, revisions)
-            videos.append((source.relative_to(directory),
-                           {"name": source.stem, "src": _stream_url(source, mirror, dav_url, revisions),
-                            "poster": poster_url}))
 
         def convert(source):
             return _photo(source, directory, target, mirror, dav_url, cache_dir, revisions, ensure_source)
 
-        images = [p for p in sources if p.suffix.lower() in IMAGE_TYPES and p not in posters]
         with ThreadPoolExecutor(max_workers=3) as pool:
             for path, row, key in pool.map(convert, images):
                 photos.append((path, row))

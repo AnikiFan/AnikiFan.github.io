@@ -43,7 +43,9 @@
 
 照片支持 JPG、JPEG、PNG、WebP 和 GIF。网页生成缩略图、标准与高清预览，以及标准和高清 JPG 下载。全分辨率链接指向已发布文件夹中的文件，保留原文件的格式和尺寸。
 
-发布视频时，把要公开的成片复制到对应的相册目录，例如 `图库/2026-australia/2026-11-22/C0001.MP4`。如需设置视频封面，可以在旁边放一张 `C0001.poster.jpg`。访客可以在相册中直接播放或拖动进度条。视频和封面均由 Nextcloud 提供，GitHub Pages 只保存播放器页面和链接。相机原件、对比文件和私人片段可以留在分享目录之外。
+把公开的 MP4 放在相册或日期文件夹，例如 `图库/2026-australia/2026-11-22/C0001.mp4`。可选封面与它放在一起，命名为 `C0001.poster.jpg`。卡片进入视口时会静音播放 5 秒循环预览，点开后可以使用浏览器原生控件观看全片，随时切换清晰度。减弱动态效果或节省流量模式下默认显示静态卡片。
+
+发布主机每 5 分钟检查一次已同步的图库，为新片和替换的片生成短预览及低于主片分辨率的 720p、480p 版本。Nextcloud 提供视频、封面和预览，GitHub Pages 保存页面和链接。请将 `.720p.mp4`、`.480p.mp4`、`.preview.mp4` 和 `.poster.jpg` 结尾留给同名主片的配属文件。相机原件和私人片段可保存在分享目录之外。
 
 相册标题默认取文件夹名。可在相册根目录放一份 `index.md`，用 `title` 更改显示名称，用 `cover` 指定相对于相册的封面文件。网址取决于相册文件夹名，也区分大小写。要保留已有网址，请保留该文件夹名。
 
@@ -51,7 +53,7 @@
 
 ## 更新与撤下
 
-在网盘中新增、替换、移动或删除文章、照片和视频，成功发布后网页会同步更新。要撤下单个视频，把对应的 MP4 和封面一起移出「已发布」。要撤下整个相册，把对应文件夹移回草稿。已经公开的内容可能仍在访客缓存或早期版本中。
+在网盘中新增、替换、移动或删除文章、照片和视频，成功发布后网页会同步更新。要撤下单个视频，把主片、同名封面、清晰度版本和预览一起移出「已发布」。要撤下整个相册，把对应文件夹移回草稿。已经公开的内容可能仍在访客缓存或早期版本中。
 
 GitHub Actions 按每 10 分钟检查一次的计划运行，排队和图片处理可能增加等待时间。同步只处理指定的已发布目录，复用未变照片的预览。检查发现变化后直接部署网站文件，日常内容更新无需提交 Git。发布前会复查网盘快照，读取或构建失败时继续提供之前成功发布的网页。
 
@@ -68,6 +70,8 @@ GitHub Actions 按每 10 分钟检查一次的计划运行，排队和图片处�
 `config/nextcloud.json` contains the read-only public DAV share for the published blog and gallery. The build fingerprints supported paths, ETags and sizes. It verifies the snapshot again before installing the generated pages. The gallery landing page, navigation, image variants and photo metadata are generated in ignored locations. Blog posts may be plain Markdown. Folder names supply categories and a stable path; a dated folder or explicit publication date retains the dated URL format.
 
 CI compares the current source revision and content digest against the deployed `publication-state.txt`. Unchanged scheduled checks finish without rebuilding. A changed snapshot is deployed with GitHub Pages artifacts. The gallery derivative cache is keyed by the photo revision and rendering settings. If it is missing, the next build recreates it from the share. Production publishing uses the repository's GitHub Actions Pages source.
+
+The publishing host runs `python3 -m scripts.sync_gallery_videos <synced-gallery> <private-state>` with FFmpeg and ffprobe available. Its per-video state allows retries and replacements. Removing a main video also retires its previously generated renditions on the next host check. On spark-fx this is the user timer `gallery-videos.timer`. Other hosts may run the same command manually, using the default CPU encoder.
 
 Run the following locally from the repository root.
 

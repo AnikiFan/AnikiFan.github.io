@@ -2,12 +2,27 @@ import json
 import os
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from PIL import Image
 from scripts.sync_nextcloud import DAV, DavSource, Entry, LocalSource, file_date, frontmatter, prepare, replace_snapshot, safe_path, sync
+
+
+def video_links(page):
+    links = []
+
+    class Parser(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == "a" and values.get("class") == "australia-video-open":
+                links.append(values)
+
+    Parser().feed(page)
+    return links
+
 
 class SyncTests(unittest.TestCase):
     def setUp(self):
@@ -149,6 +164,8 @@ class SyncTests(unittest.TestCase):
         video.write_bytes(b"private byte marker")
         poster = video.with_suffix(".poster.jpg")
         poster.write_bytes(b"poster stays on Nextcloud")
+        for role in ("720p", "480p", "preview"):
+            video.with_suffix(f".{role}.mp4").write_bytes(b"private byte marker")
         (self.post.parent / "private.mp4").write_bytes(b"excluded blog asset")
         (self.cloud / "草稿/private.mp4").write_bytes(b"unpublished")
         output = self.root / "docs/gallery/albums/Lake"
@@ -166,11 +183,20 @@ class SyncTests(unittest.TestCase):
         page = (output / "index.md").read_text()
         self.assertIn('id="day-2026-11-23"', page)
         self.assertIn('1 张照片 · 1 段视频', page)
-        self.assertIn('controls playsinline preload="none"', page)
-        self.assertIn('aria-label="浪 &amp; &quot;风&quot;#1"', page)
+        self.assertIn('<video muted loop playsinline preload="none"', page)
+        self.assertIn('<noscript><video class="australia-video-fallback" controls playsinline preload="none"', page)
+        link, = video_links(page)
+        self.assertEqual(link["aria-label"], "播放 " + video.stem)
+        self.assertEqual(link["data-video-title"], video.stem)
         self.assertEqual(len(json.loads((output / "quality.json").read_text())), 1)
         self.assertEqual(len(list((self.root / "build/nextcloud-cache/gallery").iterdir())), 1)
-        src = page.split('<source src="')[1].split('"')[0]
+        src = link["href"]
+        variants = json.loads(link["data-video-sources"])
+        self.assertEqual([v["label"] for v in variants], ["原画", "720p", "480p"])
+        self.assertEqual(variants[0]["src"], src)
+        for tier in variants[1:]:
+            self.assertIn(quote(video.with_suffix("." + tier["label"] + ".mp4").name) + "?v=", tier["src"])
+        self.assertIn(quote(video.with_suffix(".preview.mp4").name) + "?v=", link["data-video-preview"])
         self.assertEqual(src.split("?")[0], self.config["dav_url"] + quote(video.relative_to(self.cloud).as_posix()))
         self.assertIn('poster="' + self.config["dav_url"] + quote(poster.relative_to(self.cloud).as_posix()), page)
         self.assertFalse(any(p.suffix.lower() == ".mp4" for p in self.root.rglob("*")))
@@ -189,6 +215,9 @@ class SyncTests(unittest.TestCase):
         listing = (self.root / "build/nextcloud/gallery-index.md").read_text()
         self.assertIn("Films · 1 video", listing)
         self.assertIn(self.config["dav_url"] + quote("图库/Films/" + poster.name), listing)
+        fallback, = video_links((output.parent / "Films/index.md").read_text())
+        self.assertNotIn("data-video-preview", fallback)
+        self.assertEqual(json.loads(fallback["data-video-sources"]), [{"label": "原画", "src": fallback["href"]}])
         self.assertEqual(json.loads((output.parent / "Films/quality.json").read_text()), [])
         (films / poster.name).unlink()
         self.run_sync()
@@ -196,6 +225,33 @@ class SyncTests(unittest.TestCase):
         (films / video.name).unlink()
         self.assertTrue(self.run_sync(previous=digest, skip_unchanged=True))
         self.assertFalse((output.parent / "Films").exists())
+
+    def test_unmatched_video_companions_stay_out_of_album(self):
+        self.config["dav_url"] = "https://cloud.example/share/"
+        album = self.cloud / "图库/Short films"
+        album.mkdir()
+        for name in ("travel.01.720p.MP4", "travel.01.preview.mp4", "travel.01.poster.jpg"):
+            (album / name).write_bytes(b"companion")
+        self.run_sync()
+        target = self.root / "docs/gallery/albums/Short~20films"
+        self.assertFalse(target.exists())
+        shoot = album / "第二天"
+        shoot.mkdir()
+        main = shoot / "travel.01.MP4"
+        main.write_bytes(b"clip")
+        independent = shoot / "travel.preview.cut.mp4"
+        independent.write_bytes(b"other clip")
+        self.run_sync()
+        links = video_links((target / "index.md").read_text())
+        self.assertEqual([a["data-video-title"] for a in links], [main.stem, independent.stem])
+        self.assertTrue(all(len(json.loads(a["data-video-sources"])) == 1 for a in links))
+        main.rename(album / main.name)
+        self.run_sync()
+        link = video_links((target / "index.md").read_text())[0]
+        self.assertIn("travel.01.preview.mp4", link["data-video-preview"])
+        tiers = json.loads(link["data-video-sources"])
+        self.assertEqual([variant["label"] for variant in tiers], ["原画", "720p"])
+        self.assertIn("travel.01.720p.MP4", tiers[1]["src"])
 
     def test_video_without_public_url_aborts_without_copying(self):
         (self.album / "video.mp4").write_bytes(b"example")
