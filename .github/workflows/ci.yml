@@ -55,8 +55,10 @@ jobs:
         with:
           path: build/nextcloud-cache
           key: gallery-v1-${{ hashFiles('scripts/folder_gallery.py', 'uv.lock') }}-${{ steps.inventory.outputs.digest }}
+          # Each photo also validates its format version and source revision.
           restore-keys: |
             gallery-v1-${{ hashFiles('scripts/folder_gallery.py', 'uv.lock') }}-
+            gallery-v1-
       - name: Import prepared previews for a large initial collection
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.inventory.outputs.changed == 'true' && !steps.previews.outputs.cache-matched-key
         env:
