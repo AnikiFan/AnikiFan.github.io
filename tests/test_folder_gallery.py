@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from urllib.parse import unquote, urlsplit
@@ -69,6 +70,30 @@ class FolderGalleryTests(unittest.TestCase):
                 self.assertEqual(im.format, "WEBP")
             with Image.open(self.result / variant["download"]["src"]) as im:
                 self.assertEqual(im.format, "JPEG")
+
+    def test_one_grid_uses_a_shared_order_for_photos_and_videos(self):
+        day = "2026-11-23"
+        self.photo(f"{day}/01-beach.jpg")
+        self.photo(f"{day}/03-coast.jpg")
+        (self.album / day / "02-waves.MP4").touch()
+        self.photo("五星精选/sunset.jpg")
+
+        def order_in_day():
+            rows = self.render()
+            page = (self.result / "index.md").read_text()
+            group = page.split('class="australia-grid australia-grid-mixed">', 1)[1].split("</div>", 1)[0]
+            self.assertNotIn('class="australia-videos"', page)
+            self.assertEqual(group.count("<figure"), 3)
+            self.assertEqual(group.count("--media-ratio:"), 2)
+            return re.findall(r"<figcaption>([^<]+)</figcaption>", group), [r["name"] for r in rows]
+
+        self.assertEqual(order_in_day()[0], ["01-beach", "02-waves", "03-coast"])
+        (self.album / "index.md").write_text(
+            f"---\nmedia_order:\n  - {day}/withdrawn.jpg\n  - {day}/03-coast.jpg\n"
+            f"  - {day}/02-waves.MP4\n---\n")
+        sequence, photos = order_in_day()
+        self.assertEqual(sequence, ["03-coast", "02-waves", "01-beach"])
+        self.assertEqual(photos, ["sunset", "03-coast", "01-beach"])
 
     def test_album_urls_are_independent_of_other_folder_names(self):
         self.photo("base.jpg")

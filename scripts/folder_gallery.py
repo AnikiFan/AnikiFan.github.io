@@ -194,6 +194,33 @@ def _media_count(photos, videos, *, compact=False):
     return " · ".join(counts)
 
 
+def _video_card(video):
+    name = html.escape(video["name"])
+    sources = html.escape(json.dumps(video["sources"], ensure_ascii=False, separators=(",", ":")))
+    url = html.escape(video["sources"][0]["src"])
+    preview = f' data-video-preview="{html.escape(video["preview"])}"' if video["preview"] else ""
+    poster = f' poster="{html.escape(video["poster"])}"' if video["poster"] else ""
+    return ['<figure class="australia-video">',
+            f'<a class="australia-video-open" href="{url}" aria-label="播放 {name}" '
+            f'data-video-title="{name}" data-video-sources="{sources}"{preview}>',
+            f'<video muted loop playsinline preload="none" aria-hidden="true"{poster}></video></a>',
+            f'<noscript><video class="australia-video-fallback" controls playsinline preload="none" '
+            f'aria-label="{name}" src="{url}"{poster}></video></noscript>',
+            f'<figcaption>{name}</figcaption>', '</figure>']
+
+
+def _photo_card(photo, mixed):
+    thumb = photo["variants"]["thumb"]
+    w, h = thumb["width"], thumb["height"]
+    name = html.escape(photo["name"])
+    ratio = f' style="--media-ratio: {w / h:.6f}"' if mixed else ""
+    img = f'<img src="{thumb["src"]}" alt="{name}" loading="lazy" width="{w}" height="{h}">'
+    return [f'<figure class="australia-photo"{ratio}>',
+            f'<a class="australia-open" data-photo="{photo["slug"]}" '
+            f'href="{photo["variants"]["standard"]["src"]}" style="aspect-ratio: {w} / {h}">{img}</a>',
+            f'<figcaption>{name}</figcaption>', '</figure>']
+
+
 def _album_content(title, description, photos, videos, metadata):
     photo_groups = defaultdict(list)
     for path, row in photos:
@@ -201,10 +228,10 @@ def _album_content(title, description, photos, videos, metadata):
         if group[:1] == (HIGHLIGHTS,):
             row["rating"] = 5
         row["rating"] = row["rating"] or _rating(metadata.get("default_rating"))
-        photo_groups[group].append(row)
+        photo_groups[group].append((path, row))
     video_groups = defaultdict(list)
     for path, row in videos:
-        video_groups[_group(path)].append(row)
+        video_groups[_group(path)].append((path, row))
     groups = photo_groups.keys() | video_groups.keys()
     ordered = sorted(groups, key=lambda g: (g[:1] != (HIGHLIGHTS,), tuple(p.casefold() for p in g), g))
     sections = {}
@@ -231,6 +258,10 @@ def _album_content(title, description, photos, videos, metadata):
             count = len(photo_groups[group]) + len(video_groups[group])
             body.append(f'<a href="#{anchor}">{esc(label)} <span>{count}</span></a>')
         body += ["</nav>", ""]
+    sequence = metadata.get("media_order", [])
+    if not isinstance(sequence, list) or not all(isinstance(item, str) for item in sequence):
+        raise ValueError("media_order must be a list of album-relative file paths")
+    positions = {name: i for i, name in enumerate(dict.fromkeys(sequence))}
     rows = []
     for group in ordered:
         anchor, label = sections[group]
@@ -238,35 +269,20 @@ def _album_content(title, description, photos, videos, metadata):
             count = _media_count(len(photo_groups[group]), len(video_groups[group]), compact=True)
             body += [f'<h2 id="{anchor}" class="australia-day">{esc(label)} '
                      f'<span class="australia-count">{count}</span></h2>', ""]
-        if video_groups[group]:
-            body.append('<div class="australia-videos">')
-            for video in video_groups[group]:
-                name = esc(video["name"])
-                sources = esc(json.dumps(video["sources"], ensure_ascii=False, separators=(",", ":")))
-                url = esc(video["sources"][0]["src"])
-                preview = f' data-video-preview="{esc(video["preview"])}"' if video["preview"] else ""
-                poster = f' poster="{esc(video["poster"])}"' if video["poster"] else ""
-                body += ['<figure class="australia-video">',
-                         f'<a class="australia-video-open" href="{url}" aria-label="播放 {name}" '
-                         f'data-video-title="{name}" data-video-sources="{sources}"{preview}>',
-                         f'<video muted loop playsinline preload="none" aria-hidden="true"{poster}></video></a>',
-                         f'<noscript><video class="australia-video-fallback" controls playsinline preload="none" '
-                         f'aria-label="{name}" src="{url}"{poster}></video></noscript>',
-                         f'<figcaption>{name}</figcaption>', '</figure>']
-            body += ["</div>", ""]
-        if not photo_groups[group]:
-            continue
-        body.append('<div class="australia-grid">')
-        for row in photo_groups[group]:
-            rows.append(row)
-            thumb = row["variants"]["thumb"]
-            w, h = thumb["width"], thumb["height"]
-            name = esc(row["name"])
-            img = f'<img src="{thumb["src"]}" alt="{name}" loading="lazy" width="{w}" height="{h}">'
-            body += ['<figure class="australia-photo">',
-                     f'<a class="australia-open" data-photo="{row["slug"]}" '
-                     f'href="{row["variants"]["standard"]["src"]}" style="aspect-ratio: {w} / {h}">{img}</a>',
-                     f'<figcaption>{name}</figcaption>', '</figure>']
+        pictures, films = photo_groups[group], video_groups[group]
+        mixed = bool(pictures and films)
+        css = "australia-grid" if pictures else "australia-videos"
+        if mixed:
+            css += " australia-grid-mixed"
+        body.append(f'<div class="{css}">')
+        items = sorted(pictures + films, key=lambda item: (
+            positions.get(item[0].as_posix(), len(positions)), item[0]))
+        for path, row in items:
+            if path.suffix.lower() == ".mp4":
+                body.extend(_video_card(row))
+            else:
+                rows.append(row)
+                body.extend(_photo_card(row, mixed))
         body += ["</div>", ""]
     body.append("</div>")
     return "\n".join(body), rows

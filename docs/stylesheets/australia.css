@@ -31,6 +31,30 @@
 @media(max-width:600px) { .australia-featured { grid-template-columns:1fr; gap:.7rem; } .australia-featured .australia-photo { max-width:100%; } .australia-grid { column-gap:.65rem; } .australia-dates { gap:.35rem; margin-bottom:1.5rem; } .australia-dates a { padding:.3rem .6rem; } }
 @media(prefers-reduced-motion:reduce) { .australia-photo img { transition:none; } .australia-photo a::before { animation:none; content:none; } }
 
+/* Proportional widths keep mixed media in reading order with uncropped photos. */
+.australia-grid-mixed {
+  --row-height: clamp(5.7rem, 16vw, 9rem);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem;
+}
+.md-typeset .australia-grid-mixed > figure {
+  --card-ratio: var(--media-ratio, 1.777778);
+  flex: var(--card-ratio) 1 calc(var(--card-ratio) * var(--row-height));
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+/* Let the final row keep its thumbnail scale when it has only one or two items. */
+.australia-grid-mixed::after { content: ''; flex: 100 1 0; }
+.australia-grid-mixed figcaption { overflow-wrap: anywhere; }
+.australia-grid-mixed .australia-video figcaption { flex-wrap: wrap; gap: .1rem .4rem; }
+@media(max-width:600px) {
+  .australia-grid-mixed { --row-height: clamp(3.6rem, 23vw, 6.5rem); gap: .85rem .65rem; }
+}
+
 .md-typeset .australia-quality-hint { margin: -.6rem 0 1rem; font-size: .72rem; color: var(--md-default-fg-color--light); }
 body:has(.australia-viewer[open]) { overflow: hidden; }
 .australia-viewer {
