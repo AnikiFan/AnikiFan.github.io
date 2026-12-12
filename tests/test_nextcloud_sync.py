@@ -163,7 +163,7 @@ class SyncTests(unittest.TestCase):
         video = day / '浪 & "风"#1.MP4'
         video.write_bytes(b"private byte marker")
         poster = video.with_suffix(".poster.jpg")
-        poster.write_bytes(b"poster stays on Nextcloud")
+        Image.new("RGB", (54, 96), "green").save(poster)
         for role in ("720p", "480p", "preview"):
             video.with_suffix(f".{role}.mp4").write_bytes(b"private byte marker")
         (self.post.parent / "private.mp4").write_bytes(b"excluded blog asset")
@@ -183,6 +183,7 @@ class SyncTests(unittest.TestCase):
         page = (output / "index.md").read_text()
         self.assertIn('id="day-2026-11-23"', page)
         self.assertIn('1 张照片 · 1 段视频', page)
+        self.assertIn('<figure class="australia-video" style="--media-ratio: 0.562500">', page)
         self.assertIn('<video muted loop playsinline preload="none"', page)
         self.assertIn('<noscript><video class="australia-video-fallback" controls playsinline preload="none"', page)
         link, = video_links(page)
@@ -421,6 +422,22 @@ class DavTests(unittest.TestCase):
             entries = self.client.scan(["blog", "gallery"], gallery_folder="gallery")
         self.assertEqual(list(entries), ["gallery/film.MP4"])
         self.assertEqual(entries["gallery/film.MP4"].size, 25_000_000_000)
+
+    def test_dav_poster_dimensions_and_optional_metadata(self):
+        base = self.client.root + "gallery/"
+        names = ["vertical.poster.jpg", "landscape.poster.jpg", "unknown.poster.jpg", "film.mp4"]
+        root = ET.fromstring(self.listing([(base, True, "200 OK")] +
+                                         [(base + n, False, "200 OK") for n in names]))
+        for item, pair in zip(root.findall(DAV + "response")[1:], [(540, 960), (960, 540), (0, 0)]):
+            prop = item.find(f"{DAV}propstat/{DAV}prop")
+            size = ET.SubElement(prop, "{http://nextcloud.org/ns}metadata-photos-size")
+            ET.SubElement(size, "width").text = str(pair[0])
+            ET.SubElement(size, "height").text = str(pair[1])
+        with patch.object(self.client, "request", return_value=ET.tostring(root)) as request:
+            entries = self.client.scan(["gallery"], gallery_folder="gallery")
+        self.assertEqual([entries["gallery/" + name].dimensions for name in names],
+                         [(540, 960), (960, 540), None, None])
+        request.assert_called_once_with("gallery", "PROPFIND")
 
     def test_invalid_responses(self):
         base = "/public.php/dav/files/token/" + quote("博客")

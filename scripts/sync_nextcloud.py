@@ -25,6 +25,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 import xml.etree.ElementTree as ET
 
 import yaml
+from PIL import Image
 
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 FILE_TYPES = IMAGE_TYPES | {".md", ".pdf"}
@@ -32,6 +33,7 @@ MAX_FILE_BYTES = 40 * 1024 * 1024
 MAX_TOTAL_BYTES = 16 * 1024 ** 3
 MAX_FILES = 2000
 DAV = "{DAV:}"
+PHOTOS_SIZE = "{http://nextcloud.org/ns}metadata-photos-size"
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class Entry:
     size: int
     modified: str
     created: str = ""
+    dimensions: tuple[int, int] | None = None
 
 
 def safe_path(value: str) -> str:
@@ -60,6 +63,18 @@ def visible(path: str) -> bool:
 def gallery_video(path: str, gallery_folder: str | None) -> bool:
     return (gallery_folder is not None and path.startswith(gallery_folder + "/")
             and path.lower().endswith(".mp4"))
+
+
+def dav_dimensions(prop):
+    size = prop.find(PHOTOS_SIZE)
+    if size is None:
+        return None
+    try:
+        width = int(size.findtext("width", ""))
+        height = int(size.findtext("height", ""))
+    except ValueError:
+        return None
+    return (width, height) if width > 0 and height > 0 else None
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -86,9 +101,9 @@ class DavSource:
             headers.update({"Depth": "1", "Content-Type": "application/xml"})
         if etag:
             headers["If-Match"] = etag
-        body = (b'<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop>'
+        body = (b'<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop>'
                 b'<d:resourcetype/><d:getetag/><d:getcontentlength/>'
-                b'<d:getlastmodified/><d:creationdate/></d:prop></d:propfind>') if method == "PROPFIND" else None
+                b'<d:getlastmodified/><d:creationdate/><nc:metadata-photos-size/></d:prop></d:propfind>') if method == "PROPFIND" else None
         request = Request(self.base + quote(path, safe="/"), data=body,
                           headers=headers, method=method)
         for attempt in range(3):
@@ -174,8 +189,9 @@ class DavSource:
                         raise ValueError("Missing file metadata or oversized file")
                     if path in files:
                         raise ValueError("Duplicate file in DAV response")
+                    dimensions = dav_dimensions(prop) if video or path.lower().endswith(".poster.jpg") else None
                     files[path] = Entry(path, etag, size, prop.findtext(DAV + "getlastmodified") or "",
-                                        prop.findtext(DAV + "creationdate") or "")
+                                        prop.findtext(DAV + "creationdate") or "", dimensions)
                     if not video:
                         total_size += size
                     if len(files) > MAX_FILES or total_size > MAX_TOTAL_BYTES:
@@ -215,8 +231,16 @@ class LocalSource:
                 else:
                     with p.open("rb") as stream:
                         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                dimensions = None
+                if p.name.lower().endswith(".poster.jpg"):
+                    try:
+                        with Image.open(p) as poster:
+                            width, height = poster.size
+                            dimensions = (height, width) if poster.getexif().get(274) in {5, 6, 7, 8} else (width, height)
+                    except OSError:
+                        pass
                 entries[rel] = Entry(rel, digest, stat.st_size,
-                                     datetime.fromtimestamp(stat.st_mtime).isoformat())
+                                     datetime.fromtimestamp(stat.st_mtime).isoformat(), dimensions=dimensions)
         return entries
 
     def download(self, entry):
@@ -224,8 +248,9 @@ class LocalSource:
 
 
 def fingerprint(entries, folders):
-    payload = {"format": 2, "folders": folders,
-               "files": [[e.path, e.etag, e.size] for e in sorted(entries.values(), key=lambda e: e.path)]}
+    payload = {"format": 3, "folders": folders,
+               "files": [[e.path, e.etag, e.size, e.dimensions]
+                         for e in sorted(entries.values(), key=lambda e: e.path)]}
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -418,7 +443,8 @@ def apply_snapshot(source, config, root, entries, digest):
             from folder_gallery import make_folder_gallery
         albums = make_folder_gallery(mirror, gallery, gallery_folder, dav_url=config.get("dav_url"),
                                      cache_dir=root / "build/nextcloud-cache/gallery",
-                                     revisions=revisions, ensure_source=ensure_source)
+                                     revisions=revisions, ensure_source=ensure_source,
+                                     media_sizes={p: e.dimensions for p, e in entries.items() if e.dimensions})
         if fingerprint(source.scan(folders, gallery_folder=gallery_folder), folders) != digest:
             raise ValueError("Nextcloud changed during sync; retry on the next run")
         intro = "# Gallery\n\nPhotographs, places, and moments.\n"

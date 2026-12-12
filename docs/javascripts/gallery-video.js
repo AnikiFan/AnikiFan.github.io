@@ -28,7 +28,23 @@
       let sources;
       try { sources = JSON.parse(link.dataset.videoSources); } catch { /* Use the link on older pages. */ }
       if (!Array.isArray(sources) || !sources.length) sources = [{ label: '原画', src: link.href }];
-      return { link, sources, preview: link.querySelector('video'), ratio: 0, preference: null };
+      const figure = link.closest('figure');
+      const preview = link.querySelector('video');
+      if (preview) {
+        if (preview.poster && !figure.style.getPropertyValue('--media-ratio')) {
+          const poster = new Image();
+          on(poster, 'load', () => {
+            if (!figure.style.getPropertyValue('--media-ratio') && poster.naturalHeight) {
+              figure.style.setProperty('--media-ratio', String(poster.naturalWidth / poster.naturalHeight));
+            }
+          }, { once: true });
+          poster.src = preview.poster;
+        }
+        on(preview, 'loadedmetadata', () => {
+          if (preview.videoHeight) figure.style.setProperty('--media-ratio', String(preview.videoWidth / preview.videoHeight));
+        });
+      }
+      return { link, sources, figure, preview, visibility: 0, unavailable: false };
     });
 
     const dialog = document.createElement('dialog');
@@ -87,6 +103,11 @@
       player.addEventListener('loadedmetadata', () => {
         if (player.currentSrc !== url) return;
         const { videoWidth: w, videoHeight: h } = player;
+        if (w && h) {
+          const ratio = String(w / h);
+          player.style.setProperty('--media-ratio', ratio);
+          cards[index].figure.style.setProperty('--media-ratio', ratio);
+        }
         status.textContent = w && h ? `${w} × ${h}` : '';
         if (source.label === '原画' && w && h) {
           buttons.find(b => b.dataset.label === source.label).textContent = `${Math.min(w, h)}p · 原画`;
@@ -104,7 +125,8 @@
 
     function openClip(position) {
       index = position;
-      const { link, sources, preview } = cards[index];
+      const { link, sources, figure, preview } = cards[index];
+      player.style.setProperty('--media-ratio', figure.style.getPropertyValue('--media-ratio'));
       find('#gallery-video-title').textContent = link.dataset.videoTitle;
       find('.australia-viewer-counter').textContent = `${String(index + 1).padStart(2, '0')} / ${cards.length}`;
       previous.disabled = index === 0;
@@ -142,11 +164,7 @@
     const connection = navigator.connection;
     const previews = cards.filter(c => c.preview && c.link.dataset.videoPreview);
     const active = new Set();
-    let prioritized;
     let observer;
-    function enabled(card) {
-      return card.preference ?? (!motion.matches && !connection?.saveData && !!observer);
-    }
     function release(media) {
       media.pause();
       media.removeAttribute('src');
@@ -154,18 +172,14 @@
     }
     function updatePreviews() {
       const unobstructed = !document.hidden && !document.querySelector('dialog[open]');
-      const visible = unobstructed ? previews.filter(c => c.ratio > 0 && enabled(c)) : [];
-      visible.sort((a, b) => Number(b === prioritized) - Number(a === prioritized) || b.ratio - a.ratio);
+      const autoplay = unobstructed && !motion.matches && !connection?.saveData;
+      const visible = autoplay ? previews.filter(c => c.visibility > 0 && !c.unavailable) : [];
+      visible.sort((a, b) => b.visibility - a.visibility);
       const desired = visible.slice(0, 2);
       for (const card of active) {
         if (desired.includes(card)) continue;
         active.delete(card);
         release(card.preview);
-      }
-      for (const card of previews) {
-        const button = card.toggle;
-        button.textContent = desired.includes(card) ? '暂停预览' : '播放预览';
-        button.setAttribute('aria-label', button.textContent + ' ' + card.link.dataset.videoTitle);
       }
       for (const card of desired) {
         if (active.has(card)) continue;
@@ -175,7 +189,7 @@
         video.src = card.link.dataset.videoPreview;
         video.play().catch(error => {
           if (error.name === 'AbortError' || !active.has(card) || page.signal.aborted) return;
-          card.preference = false;
+          card.unavailable = true;
           updatePreviews();
         });
       }
@@ -183,26 +197,11 @@
     if ('IntersectionObserver' in window) {
       const byLink = new Map(previews.map(c => [c.link, c]));
       observer = new IntersectionObserver(entries => {
-        for (const e of entries) byLink.get(e.target).ratio = e.isIntersecting ? e.intersectionRatio : 0;
+        for (const e of entries) byLink.get(e.target).visibility = e.isIntersecting ? e.intersectionRatio : 0;
         updatePreviews();
       }, { threshold: [0, 0.1, 0.4, 0.7, 1] });
     }
-    for (const card of previews) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'gallery-preview-toggle';
-      card.toggle = button;
-      card.link.closest('figure').querySelector('figcaption').append(button);
-      on(button, 'click', () => {
-        card.preference = !active.has(card);
-        if (card.preference) {
-          prioritized = card;
-          if (!observer) card.ratio = 1;
-        }
-        updatePreviews();
-      });
-      observer?.observe(card.link);
-    }
+    for (const card of previews) observer?.observe(card.link);
     on(document, 'visibilitychange', updatePreviews);
     on(document, 'toggle', updatePreviews, { capture: true });
     on(motion, 'change', updatePreviews);
@@ -229,7 +228,6 @@
       release(player);
       for (const card of active) release(card.preview);
       active.clear();
-      for (const card of previews) card.toggle.remove();
       dialog.remove();
     };
   }

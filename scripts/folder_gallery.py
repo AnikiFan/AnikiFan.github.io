@@ -200,7 +200,9 @@ def _video_card(video):
     url = html.escape(video["sources"][0]["src"])
     preview = f' data-video-preview="{html.escape(video["preview"])}"' if video["preview"] else ""
     poster = f' poster="{html.escape(video["poster"])}"' if video["poster"] else ""
-    return ['<figure class="australia-video">',
+    size = video.get("size")
+    ratio = f' style="--media-ratio: {size[0] / size[1]:.6f}"' if size else ""
+    return [f'<figure class="australia-video"{ratio}>',
             f'<a class="australia-video-open" href="{url}" aria-label="播放 {name}" '
             f'data-video-title="{name}" data-video-sources="{sources}"{preview}>',
             f'<video muted loop playsinline preload="none" aria-hidden="true"{poster}></video></a>',
@@ -297,7 +299,7 @@ def _stream_url(path, mirror, dav_url, revisions):
     return dav_url.rstrip("/") + "/" + quote(relative, safe="/") + "?v=" + _digest(revision)[:12]
 
 
-def _album_media(sources, directory, mirror, dav_url, revisions):
+def _album_media(sources, directory, mirror, dav_url, revisions, media_sizes):
     images, masters = [], []
     companions = defaultdict(dict)
     for path in sources:
@@ -324,7 +326,11 @@ def _album_media(sources, directory, mirror, dav_url, revisions):
         parts = companions.get(master.with_suffix(""), {})
         playback = [{"label": "原画", "src": stream(master)}]
         playback.extend({"label": tier, "src": stream(parts[tier])} for tier in VIDEO_TIERS if tier in parts)
+        size = media_sizes.get(master.relative_to(mirror).as_posix())
+        if size is None and "poster" in parts:
+            size = media_sizes.get(parts["poster"].relative_to(mirror).as_posix())
         videos.append((master.relative_to(directory), {
+            "size": size,
             "name": master.stem, "sources": playback,
             "preview": stream(parts["preview"]) if "preview" in parts else None,
             "poster": stream(parts["poster"]) if "poster" in parts else None,
@@ -333,7 +339,7 @@ def _album_media(sources, directory, mirror, dav_url, revisions):
 
 
 def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None, revisions=None,
-                        ensure_source=None):
+                        ensure_source=None, media_sizes=None):
     """Make one gallery card per album folder and one section per nested photo folder.
 
     In a remote mirror an image may be a placeholder. Materialize it on cache miss
@@ -347,13 +353,14 @@ def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None,
     if cache_dir is None:
         with tempfile.TemporaryDirectory() as tmp:
             return make_folder_gallery(mirror, output, folder, dav_url=dav_url, cache_dir=Path(tmp),
-                                       revisions=revisions, ensure_source=ensure_source)
+                                       revisions=revisions, ensure_source=ensure_source, media_sizes=media_sizes)
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(exist_ok=True, parents=True)
     base = mirror / folder
     directories = [(d, d.name) for d in sorted(base.iterdir()) if d.is_dir() and not d.name.startswith(".")]
     media_types = IMAGE_TYPES | {".mp4"}
     revisions = revisions or {}
+    media_sizes = media_sizes or {}
     if any(p.is_file() and not p.name.startswith(".") and p.suffix.lower() in media_types
            for p in base.iterdir()):
         directories.insert(0, (base, "photos"))
@@ -362,7 +369,7 @@ def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None,
         items = directory.iterdir() if directory == base else directory.rglob("*")
         sources = sorted(p for p in items if p.is_file() and p.suffix.lower() in media_types
                          and all(not s.startswith(".") for s in p.relative_to(directory).parts))
-        images, videos = _album_media(sources, directory, mirror, dav_url, revisions)
+        images, videos = _album_media(sources, directory, mirror, dav_url, revisions, media_sizes)
         if not images and not videos:
             continue
         album_slug = "photos" if directory == base else _album_slug(name)
