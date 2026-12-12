@@ -131,6 +131,16 @@
 }
 .md-typeset .photo-grid figure { margin: 0; min-width: 0; max-width: none; }
 .photo-grid figure > p { margin: 0; }
+.photo-grid .gallery-video-link {
+  display: grid;
+  place-content: center;
+  gap: .3rem;
+  aspect-ratio: 3 / 2;
+  border-radius: .35rem;
+  background: var(--md-code-bg-color);
+  text-align: center;
+}
+.gallery-video-link::before { content: "▶"; font-size: 1.25rem; }
 .photo-grid img {
   display: block;
   width: 100%;

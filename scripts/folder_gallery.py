@@ -177,18 +177,41 @@ def _section(group):
     return "section-" + _digest("/".join(group))[:16], " / ".join(group)
 
 
-def _album_content(title, description, photos, metadata):
-    groups = defaultdict(list)
+def _group(path):
+    parts = path.parts[:-1]
+    if len(parts) == 2 and parts[0] == HIGHLIGHTS and _date(parts[1]) == parts[1]:
+        return (HIGHLIGHTS,)
+    return parts
+
+
+def _media_count(photos, videos, *, compact=False):
+    counts = []
+    if photos:
+        counts.append(f"{photos} 张" if compact and not videos else f"{photos} 张照片")
+    if videos:
+        counts.append(f"{videos} 段视频")
+    return " · ".join(counts)
+
+
+def _album_content(title, description, photos, videos, metadata):
+    photo_groups = defaultdict(list)
     for path, row in photos:
-        parts = path.parts[:-1]
-        if parts[:1] == (HIGHLIGHTS,):
+        group = _group(path)
+        if group[:1] == (HIGHLIGHTS,):
             row["rating"] = 5
-            # A date subfolder within the highlights preserves the capture date.
-            if len(parts) == 2 and _date(parts[1]) == parts[1]:
-                parts = (HIGHLIGHTS,)
         row["rating"] = row["rating"] or _rating(metadata.get("default_rating"))
-        groups[parts].append(row)
+        photo_groups[group].append(row)
+    video_groups = defaultdict(list)
+    for path, row in videos:
+        video_groups[_group(path)].append(row)
+    groups = photo_groups.keys() | video_groups.keys()
     ordered = sorted(groups, key=lambda g: (g[:1] != (HIGHLIGHTS,), tuple(p.casefold() for p in g), g))
+    sections = {}
+    for group in ordered:
+        anchor, label = _section(group)
+        if not group and video_groups[group]:
+            label = "照片与视频" if photo_groups[group] else "视频"
+        sections[group] = (anchor, label)
     esc = html.escape
     body = [f'<div class="australia-album" data-album-title="{esc(title, quote=True)}" markdown="1">', ""]
     if description:
@@ -197,22 +220,38 @@ def _album_content(title, description, photos, metadata):
         body += [description, ""]
     else:
         body += [f"<h1>{esc(title)}</h1>", ""]
-    body += [f'<p class="australia-intro">{len(photos)} 张照片</p>', ""]
+    body += [f'<p class="australia-intro">{_media_count(len(photos), len(videos))}</p>', ""]
     show_groups = len(groups) > 1 or ordered[0] != ()
     if show_groups:
-        body.append('<nav class="australia-dates" aria-label="照片分类">')
+        nav_label = "相册分组" if videos else "照片分类"
+        body.append(f'<nav class="australia-dates" aria-label="{nav_label}">')
         for group in ordered:
-            anchor, label = _section(group)
-            body.append(f'<a href="#{anchor}">{esc(label)} <span>{len(groups[group])}</span></a>')
+            anchor, label = sections[group]
+            count = len(photo_groups[group]) + len(video_groups[group])
+            body.append(f'<a href="#{anchor}">{esc(label)} <span>{count}</span></a>')
         body += ["</nav>", ""]
     rows = []
     for group in ordered:
-        anchor, label = _section(group)
+        anchor, label = sections[group]
         if show_groups:
+            count = _media_count(len(photo_groups[group]), len(video_groups[group]), compact=True)
             body += [f'<h2 id="{anchor}" class="australia-day">{esc(label)} '
-                     f'<span class="australia-count">{len(groups[group])} 张</span></h2>', ""]
+                     f'<span class="australia-count">{count}</span></h2>', ""]
+        if video_groups[group]:
+            body.append('<div class="australia-videos">')
+            for video in video_groups[group]:
+                name, url = esc(video["name"]), esc(video["src"])
+                poster = f' poster="{esc(video["poster"])}"' if video["poster"] else ""
+                body += ['<figure class="australia-video">',
+                         f'<video controls playsinline preload="none" aria-label="{name}"{poster}>',
+                         f'<source src="{url}" type="video/mp4">',
+                         f'<a href="{url}">播放 {name}</a></video>',
+                         f'<figcaption>{name}</figcaption>', '</figure>']
+            body += ["</div>", ""]
+        if not photo_groups[group]:
+            continue
         body.append('<div class="australia-grid">')
-        for row in groups[group]:
+        for row in photo_groups[group]:
             rows.append(row)
             thumb = row["variants"]["thumb"]
             w, h = thumb["width"], thumb["height"]
@@ -225,6 +264,15 @@ def _album_content(title, description, photos, metadata):
         body += ["</div>", ""]
     body.append("</div>")
     return "\n".join(body), rows
+
+
+def _stream_url(path, mirror, dav_url, revisions):
+    relative = path.relative_to(mirror).as_posix()
+    revision = revisions.get(relative)
+    if revision is None:
+        stat = path.stat()
+        revision = f"{stat.st_mtime_ns}-{stat.st_ctime_ns}-{stat.st_size}"
+    return dav_url.rstrip("/") + "/" + quote(relative, safe="/") + "?v=" + _digest(revision)[:12]
 
 
 def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None, revisions=None,
@@ -247,13 +295,15 @@ def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None,
     cache_dir.mkdir(exist_ok=True, parents=True)
     base = mirror / folder
     directories = [(d, d.name) for d in sorted(base.iterdir()) if d.is_dir() and not d.name.startswith(".")]
-    if any(p.is_file() and not p.name.startswith(".") and p.suffix.lower() in IMAGE_TYPES
+    media_types = IMAGE_TYPES | {".mp4"}
+    revisions = revisions or {}
+    if any(p.is_file() and not p.name.startswith(".") and p.suffix.lower() in media_types
            for p in base.iterdir()):
         directories.insert(0, (base, "photos"))
     albums, cached = [], set()
     for directory, name in directories:
         items = directory.iterdir() if directory == base else directory.rglob("*")
-        sources = sorted(p for p in items if p.is_file() and p.suffix.lower() in IMAGE_TYPES
+        sources = sorted(p for p in items if p.is_file() and p.suffix.lower() in media_types
                          and all(not s.startswith(".") for s in p.relative_to(directory).parts))
         if not sources:
             continue
@@ -263,25 +313,44 @@ def make_folder_gallery(mirror, output, folder, *, dav_url=None, cache_dir=None,
         title = str(meta.get("title") or heading(description, name))
         target = output / album_slug
         photos = []
+        videos = []
+        posters = set()
         cover = None
+        for source in sources:
+            if source.suffix.lower() != ".mp4":
+                continue
+            if not dav_url:
+                raise ValueError("A public dav_url is required to stream gallery videos")
+            poster = source.with_suffix(".poster.jpg")
+            poster_url = None
+            if poster.is_file() and not poster.is_symlink():
+                posters.add(poster)
+                poster_url = _stream_url(poster, mirror, dav_url, revisions)
+            videos.append((source.relative_to(directory),
+                           {"name": source.stem, "src": _stream_url(source, mirror, dav_url, revisions),
+                            "poster": poster_url}))
 
         def convert(source):
-            return _photo(source, directory, target, mirror, dav_url, cache_dir, revisions or {}, ensure_source)
+            return _photo(source, directory, target, mirror, dav_url, cache_dir, revisions, ensure_source)
 
+        images = [p for p in sources if p.suffix.lower() in IMAGE_TYPES and p not in posters]
         with ThreadPoolExecutor(max_workers=3) as pool:
-            for path, row, key in pool.map(convert, sources):
+            for path, row, key in pool.map(convert, images):
                 photos.append((path, row))
                 cached.add(key)
                 if path.as_posix() == str(meta.get("cover", "")):
                     cover = Path(row["variants"]["thumb"]["src"]).name
-        body, rows = _album_content(title, description, photos, meta)
+        body, rows = _album_content(title, description, photos, videos, meta)
         write_markdown(target / "index.md", {"title": title, "render_macros": False,
                        "nextcloud_content": True, "glightbox": False, "comments": False,
                        "hide": ["toc"]}, body)
         (target / "quality.json").write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")),
                                                encoding="utf-8")
-        albums.append(dict(title=title, slug=album_slug, count=len(rows),
-                           cover=cover or Path(rows[0]["variants"]["thumb"]["src"]).name))
+        if not cover and rows:
+            cover = Path(rows[0]["variants"]["thumb"]["src"]).name
+        poster = next((row["poster"] for _, row in videos if row["poster"]), None)
+        albums.append(dict(title=title, slug=album_slug, count=len(rows), videos=len(videos),
+                           cover=cover, poster=poster))
     for old in cache_dir.iterdir():
         if old.is_dir() and re.fullmatch(r"[0-9a-f]{64}", old.name) and old.name not in cached:
             shutil.rmtree(old)

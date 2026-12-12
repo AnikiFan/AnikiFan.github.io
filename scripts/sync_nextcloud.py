@@ -57,6 +57,11 @@ def visible(path: str) -> bool:
                for part in PurePosixPath(path).parts)
 
 
+def gallery_video(path: str, gallery_folder: str | None) -> bool:
+    return (gallery_folder is not None and path.startswith(gallery_folder + "/")
+            and path.lower().endswith(".mp4"))
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise ValueError("Unexpected redirect from Nextcloud; check the configured DAV URL")
@@ -142,7 +147,7 @@ class DavSource:
             raise ValueError("DAV listing is incomplete")
         return children
 
-    def scan(self, folders):
+    def scan(self, folders, *, gallery_folder=None):
         files = {}
         visited = set()
         total_size = 0
@@ -159,16 +164,20 @@ class DavSource:
                     continue
                 if folder:
                     queue.append(path)
-                elif PurePosixPath(path).suffix.lower() in FILE_TYPES:
+                else:
+                    video = gallery_video(path, gallery_folder)
+                    if not video and PurePosixPath(path).suffix.lower() not in FILE_TYPES:
+                        continue
                     etag = prop.findtext(DAV + "getetag") or ""
                     size = int(prop.findtext(DAV + "getcontentlength") or "-1")
-                    if not etag or not 0 <= size <= MAX_FILE_BYTES:
+                    if not etag or size < 0 or (not video and size > MAX_FILE_BYTES):
                         raise ValueError("Missing file metadata or oversized file")
                     if path in files:
                         raise ValueError("Duplicate file in DAV response")
                     files[path] = Entry(path, etag, size, prop.findtext(DAV + "getlastmodified") or "",
                                         prop.findtext(DAV + "creationdate") or "")
-                    total_size += size
+                    if not video:
+                        total_size += size
                     if len(files) > MAX_FILES or total_size > MAX_TOTAL_BYTES:
                         raise ValueError("Published content exceeds the configured size limit")
         return files
@@ -185,7 +194,7 @@ class LocalSource:
     def __init__(self, root):
         self.root = Path(root)
 
-    def scan(self, folders):
+    def scan(self, folders, *, gallery_folder=None):
         entries = {}
         for folder in folders:
             base = self.root / safe_path(folder)
@@ -195,12 +204,19 @@ class LocalSource:
                 if p.is_symlink():
                     raise ValueError("Symlinks are not supported")
                 rel = p.relative_to(self.root).as_posix()
-                if p.is_file() and visible(rel) and p.suffix.lower() in FILE_TYPES:
+                if not p.is_file() or not visible(rel):
+                    continue
+                video = gallery_video(rel, gallery_folder)
+                if not video and p.suffix.lower() not in FILE_TYPES:
+                    continue
+                stat = p.stat()
+                if video:
+                    digest = f"{stat.st_mtime_ns}-{stat.st_ctime_ns}-{stat.st_size}"
+                else:
                     with p.open("rb") as stream:
                         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                    stat = p.stat()
-                    entries[rel] = Entry(rel, digest, stat.st_size,
-                                         datetime.fromtimestamp(stat.st_mtime).isoformat())
+                entries[rel] = Entry(rel, digest, stat.st_size,
+                                     datetime.fromtimestamp(stat.st_mtime).isoformat())
         return entries
 
     def download(self, entry):
@@ -376,9 +392,9 @@ def apply_snapshot(source, config, root, entries, digest):
         for entry in entries.values():
             dest = mirror / safe_path(entry.path)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.suffix.lower() in IMAGE_TYPES and entry.path.startswith(gallery_folder + "/"):
-                # The generator needs the name and version to look up its derivatives.
-                # Fetch original bytes only when those derivatives are missing.
+            if entry.path.startswith(gallery_folder + "/") and dest.suffix.lower() in IMAGE_TYPES | {".mp4"}:
+                # Photos materialize on a derivative-cache miss. Videos and
+                # matching posters remain empty placeholders in this temporary tree.
                 dest.touch()
                 revisions[entry.path] = json.dumps(
                     [config.get("dav_url"), entry.path, entry.etag, entry.size],
@@ -403,17 +419,26 @@ def apply_snapshot(source, config, root, entries, digest):
         albums = make_folder_gallery(mirror, gallery, gallery_folder, dav_url=config.get("dav_url"),
                                      cache_dir=root / "build/nextcloud-cache/gallery",
                                      revisions=revisions, ensure_source=ensure_source)
-        if fingerprint(source.scan(folders), folders) != digest:
+        if fingerprint(source.scan(folders, gallery_folder=gallery_folder), folders) != digest:
             raise ValueError("Nextcloud changed during sync; retry on the next run")
         intro = "# Gallery\n\nPhotographs, places, and moments.\n"
         if albums:
             intro += '\n<div class="photo-grid" markdown="1">\n\n'
             for a in albums:
                 name = html.escape(a["title"]).replace("[", "&#91;").replace("]", "&#93;")
-                intro += (f'<figure markdown="1">\n[![{name}]'
-                          f'(albums/{quote(a["slug"])}/thumbs/{quote(a["cover"])}){{ loading=lazy }}]'
-                          f'(albums/{quote(a["slug"])}/index.md)\n'
-                          f'<figcaption>{html.escape(a["title"])} · {a["count"]} photos</figcaption>\n'
+                album_path = f'albums/{quote(a["slug"])}/'
+                cover_url = album_path + "thumbs/" + quote(a["cover"]) if a["cover"] else a["poster"]
+                if cover_url:
+                    link = f'[![{name}]({cover_url}){{ loading=lazy }}]({album_path}index.md)'
+                else:
+                    link = f'[{name}]({album_path}index.md){{ .gallery-video-link }}'
+                counts = []
+                if a["count"]:
+                    counts.append(f'{a["count"]} photos')
+                if a["videos"]:
+                    counts.append(f'{a["videos"]} video' + ('s' if a["videos"] > 1 else ''))
+                intro += (f'<figure markdown="1">\n{link}\n'
+                          f'<figcaption>{html.escape(a["title"])} · {" · ".join(counts)}</figcaption>\n'
                           '</figure>\n\n')
             intro += "</div>\n"
         else:
@@ -434,14 +459,14 @@ def apply_snapshot(source, config, root, entries, digest):
 def prepare(source, config, root, previous="", skip_unchanged=False, check_only=False,
             expected_digest=None):
     folders = [safe_path(config["blog_folder"]), safe_path(config["gallery_folder"])]
-    entries = source.scan(folders)
+    entries = source.scan(folders, gallery_folder=folders[1])
     digest = fingerprint(entries, folders)
     if expected_digest and digest != expected_digest:
         raise ValueError("Nextcloud changed since the initial check; retry on the next run")
     changed = not skip_unchanged or digest != previous.strip()
     if changed and not check_only:
         posts, albums = apply_snapshot(source, config, root, entries, digest)
-        print(f"Prepared {posts} Nextcloud posts and {albums} photo albums.")
+        print(f"Prepared {posts} Nextcloud posts and {albums} gallery albums.")
     return changed, digest
 
 

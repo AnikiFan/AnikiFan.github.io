@@ -141,6 +141,68 @@ class SyncTests(unittest.TestCase):
         self.assertIn("albums/Lake/index.md", listing)
         self.assertIn("Lake", listing)
 
+    def test_external_gallery_videos_sync_by_metadata(self):
+        self.config["dav_url"] = "https://cloud.example/public.php/dav/files/token/"
+        day = self.album / "2026-11-23"
+        day.mkdir()
+        video = day / '浪 & "风"#1.MP4'
+        video.write_bytes(b"private byte marker")
+        poster = video.with_suffix(".poster.jpg")
+        poster.write_bytes(b"poster stays on Nextcloud")
+        (self.post.parent / "private.mp4").write_bytes(b"excluded blog asset")
+        (self.cloud / "草稿/private.mp4").write_bytes(b"unpublished")
+        output = self.root / "docs/gallery/albums/Lake"
+        original_open = Path.open
+        def only_non_video(path, *args, **kwargs):
+            if path.suffix.lower() == ".mp4":
+                raise AssertionError(f"Read video during sync: {path.name}")
+            return original_open(path, *args, **kwargs)
+        with patch.object(Path, "open", only_non_video):
+            with patch.object(self.client, "download", wraps=self.client.download) as download:
+                changed, digest = prepare(self.client, self.config, self.root)
+                self.assertTrue(changed)
+                self.assertFalse(any(args[0].path.endswith(".poster.jpg") for args, _ in download.call_args_list))
+            self.assertFalse(self.run_sync(previous=digest, skip_unchanged=True))
+        page = (output / "index.md").read_text()
+        self.assertIn('id="day-2026-11-23"', page)
+        self.assertIn('1 张照片 · 1 段视频', page)
+        self.assertIn('controls playsinline preload="none"', page)
+        self.assertIn('aria-label="浪 &amp; &quot;风&quot;#1"', page)
+        self.assertEqual(len(json.loads((output / "quality.json").read_text())), 1)
+        self.assertEqual(len(list((self.root / "build/nextcloud-cache/gallery").iterdir())), 1)
+        src = page.split('<source src="')[1].split('"')[0]
+        self.assertEqual(src.split("?")[0], self.config["dav_url"] + quote(video.relative_to(self.cloud).as_posix()))
+        self.assertIn('poster="' + self.config["dav_url"] + quote(poster.relative_to(self.cloud).as_posix()), page)
+        self.assertFalse(any(p.suffix.lower() == ".mp4" for p in self.root.rglob("*")))
+        self.assertFalse(any(b"private byte marker" in p.read_bytes() for p in self.root.rglob("*") if p.is_file()))
+        video.write_bytes(b"replacement")
+        changed, digest = prepare(self.client, self.config, self.root, digest, True)
+        self.assertTrue(changed)
+        self.assertNotIn(src, (output / "index.md").read_text())
+        films = self.cloud / "图库/Films"
+        films.mkdir()
+        video.rename(films / video.name)
+        poster.rename(films / poster.name)
+        changed, digest = prepare(self.client, self.config, self.root, digest, True)
+        self.assertTrue(changed)
+        self.assertNotIn("<video", (output / "index.md").read_text())
+        listing = (self.root / "build/nextcloud/gallery-index.md").read_text()
+        self.assertIn("Films · 1 video", listing)
+        self.assertIn(self.config["dav_url"] + quote("图库/Films/" + poster.name), listing)
+        self.assertEqual(json.loads((output.parent / "Films/quality.json").read_text()), [])
+        (films / poster.name).unlink()
+        self.run_sync()
+        self.assertIn("[Films](albums/Films/index.md)", (self.root / "build/nextcloud/gallery-index.md").read_text())
+        (films / video.name).unlink()
+        self.assertTrue(self.run_sync(previous=digest, skip_unchanged=True))
+        self.assertFalse((output.parent / "Films").exists())
+
+    def test_video_without_public_url_aborts_without_copying(self):
+        (self.album / "video.mp4").write_bytes(b"example")
+        with self.assertRaisesRegex(ValueError, "public dav_url"):
+            self.run_sync()
+        self.assertFalse(any(p.suffix.lower() == ".mp4" for p in self.root.rglob("*")))
+
     def test_unchanged_skip_and_stable_path_on_title_edit(self):
         self.run_sync()
         old = (self.root / "docs/nextcloud-content.sha256").read_text()
@@ -292,6 +354,17 @@ class DavTests(unittest.TestCase):
             entry = self.client.scan(["博客"])["博客/第一篇.md"]
             self.assertEqual(entry.etag, '"revision"')
             self.assertEqual(file_date(entry).isoformat(), "2026-11-13")
+
+    def test_large_video_uses_catalog_metadata_only_in_gallery(self):
+        def listing(path, method):
+            self.assertEqual(method, "PROPFIND")
+            base = self.client.root + quote(path)
+            xml = self.listing([(base + "/", True, "200 OK"), (base + "/film.MP4", False, "200 OK")])
+            return xml.replace(b">10<", b">25000000000<")
+        with patch.object(self.client, "request", side_effect=listing):
+            entries = self.client.scan(["blog", "gallery"], gallery_folder="gallery")
+        self.assertEqual(list(entries), ["gallery/film.MP4"])
+        self.assertEqual(entries["gallery/film.MP4"].size, 25_000_000_000)
 
     def test_invalid_responses(self):
         base = "/public.php/dav/files/token/" + quote("博客")

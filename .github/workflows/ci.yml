@@ -97,6 +97,10 @@ jobs:
           DIGEST: ${{ steps.inventory.outputs.digest }}
         run: |
           uv run --frozen mkdocs build --strict
+          if find site -type f -iname '*.mp4' -print -quit | grep -q .; then
+            echo "::error::Gallery videos must be served from Nextcloud."
+            exit 1
+          fi
           echo "$GITHUB_SHA $DIGEST" > site/publication-state.txt
           echo xiaofan.ac.cn > site/CNAME
       - name: Upload website
